@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { JSDOM } = require('jsdom');
 
-async function harness(t, initial, soundResult = { success: true, audioStarted: true }) {
+async function harness(t, initial, soundResult = { success: true, audioStarted: true }, initialSession = { phase: 'idle' }) {
   const dom = new JSDOM(readFileSync('popup.html', 'utf8'), { url: 'https://extension.test/', runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const { window } = dom;
@@ -16,6 +16,7 @@ async function harness(t, initial, soundResult = { success: true, audioStarted: 
     tabs: { query: async () => [{ id: 1, url: 'https://chatgpt.com/' }],
       sendMessage: async (_id, message) => {
         messages.push(message);
+        if (message.action === 'diagnosticSessionStatus') return { success: true, session: initialSession };
         if (message.action === 'setAudioHealth') {
           status = { ...status, state: message.failed ? 'unavailable' : 'ready', code: message.failed ? 'audio_failed' : null };
         }
@@ -202,4 +203,48 @@ test('local selector panel validates and saves only its independent storage key'
   save.click();
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(writes[1], { localMainButtonSelectors: [] });
+});
+
+test('guided popup starts, finishes and exports the user observation', async t => {
+  const h = await harness(t, { success: true, monitoring: true });
+  let phase = 'idle', copied;
+  const calls = [];
+  h.window.chrome.tabs.sendMessage = async (_id, message) => {
+    calls.push(message.action);
+    if (message.action === 'startDiagnosticSession') phase = 'recording';
+    if (message.action === 'finishDiagnosticSession') phase = 'finished';
+    if (message.action === 'discardDiagnosticSession') phase = 'idle';
+    return { success: true, session: { phase }, ...(phase === 'finished' ? {
+      report: { format: 2, heardSound: message.heardSound, samples: [] }
+    } : {}) };
+  };
+  Object.defineProperty(h.window.navigator, 'clipboard', { value: { writeText: async value => { copied = value; } } });
+  h.element('diagnose-primary').click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(h.element('diagnose-primary').textContent, 'Finish & copy report');
+  h.element('diagnose-heard').value = 'not_heard';
+  h.element('diagnose-primary').click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(JSON.parse(copied).heardSound, 'not_heard');
+  assert.equal(JSON.parse(copied).format, 2);
+  assert.equal(h.element('diagnose-primary').textContent, 'Copy report again');
+  assert.equal(h.element('diagnose-report').classList.contains('hidden'), false);
+  h.element('diagnose-discard').click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(h.element('diagnose-primary').textContent, 'Start diagnosis');
+  assert.equal(h.element('diagnose-report').value, '');
+  assert.deepEqual(calls, ['startDiagnosticSession', 'finishDiagnosticSession', 'discardDiagnosticSession']);
+});
+
+test('reopened popup restores recording state and offers a clipboard fallback', async t => {
+  const h = await harness(t, { success: true, monitoring: true }, undefined, { phase: 'recording', sampleCount: 3 });
+  assert.equal(h.element('diagnose-primary').textContent, 'Finish & copy report');
+  h.window.chrome.tabs.sendMessage = async () => ({ success: true, session: { phase: 'finished' },
+    report: { format: 2, samples: [{ ms: 0 }] } });
+  h.element('diagnose-primary').click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const output = h.element('diagnose-report');
+  assert.equal(output.classList.contains('hidden'), false);
+  assert.equal(output.selectionEnd, output.value.length);
+  assert.match(h.element('diagnose-guide').textContent, /manually/);
 });

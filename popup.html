@@ -29,6 +29,24 @@
       </div>
     </section>
 
+    <section class="diagnose-panel" aria-label="Guided diagnosis">
+      <div class="diagnose-row">
+        <button id="diagnose-primary" class="secondary-button" type="button" disabled>Start diagnosis</button>
+        <button id="diagnose-discard" class="text-button hidden" type="button">Discard</button>
+      </div>
+      <p id="diagnose-guide" class="setting-note" role="status" aria-live="polite">Record one reply if alerts do not work.</p>
+      <div id="diagnose-observation" class="diagnose-row hidden">
+        <label for="diagnose-heard">Did you hear a ding?</label>
+        <select id="diagnose-heard" class="dropdown">
+          <option value="unsure">Not sure</option>
+          <option value="heard">Yes</option>
+          <option value="not_heard">No</option>
+        </select>
+      </div>
+      <button id="diagnose-restart" class="text-button hidden" type="button">Start a new diagnosis</button>
+      <textarea id="diagnose-report" class="hidden" rows="4" readonly aria-label="Guided diagnostic report"></textarea>
+    </section>
+
     <div class="content">
       <section id="tab-stats" role="tabpanel" aria-labelledby="tab-stats-btn">
         <div class="wait-metric">

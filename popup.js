@@ -423,6 +423,101 @@ elements.diagnosticsToggle.addEventListener('change', async event => {
   }
 });
 
+// Guided diagnosis is local to the active chat tab and outlives this popup.
+const diagnosis = {
+  primary: document.getElementById('diagnose-primary'),
+  discard: document.getElementById('diagnose-discard'),
+  restart: document.getElementById('diagnose-restart'),
+  guide: document.getElementById('diagnose-guide'),
+  observation: document.getElementById('diagnose-observation'),
+  heard: document.getElementById('diagnose-heard'),
+  output: document.getElementById('diagnose-report')
+};
+let diagnosticPhase = 'idle';
+let diagnosticTabId = null;
+let diagnosticBusy = false;
+
+function renderDiagnosis(session = { phase: 'idle' }) {
+  diagnosticPhase = session.phase;
+  const recording = session.phase === 'recording';
+  const finished = session.phase === 'finished';
+  diagnosis.primary.textContent = recording ? 'Finish & copy report' : finished ? 'Copy report again' : 'Start diagnosis';
+  diagnosis.primary.disabled = diagnosticBusy;
+  diagnosis.observation.classList.toggle('hidden', !recording && !finished);
+  diagnosis.discard.classList.toggle('hidden', !recording && !finished);
+  diagnosis.restart.classList.toggle('hidden', !finished);
+  diagnosis.discard.disabled = diagnosticBusy;
+  diagnosis.restart.disabled = diagnosticBusy;
+  diagnosis.heard.value = session.heardSound || 'unsure';
+  diagnosis.guide.textContent = recording
+    ? 'Recording. Close this popup, send a reply in this same chat, wait for it to finish, then reopen and copy. Do not refresh.'
+    : finished
+      ? (session.reason === 'time_limit' ? 'Recording reached its time limit. Copy the report or start again.' : 'Report ready. Copy and paste it into your support chat. Review before sharing.')
+      : 'Alerts not working? Record one reply and copy a diagnostic report. Nothing is uploaded by this recorder.';
+}
+
+async function diagnosticRequest(action, heardSound) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !isChatGPTUrl(tab.url)) throw new Error('Open the affected ChatGPT tab first.');
+  if (diagnosticTabId !== null && diagnosticTabId !== tab.id) throw new Error('Return to the same ChatGPT tab and reopen this popup.');
+  const response = await chrome.tabs.sendMessage(tab.id, { action, ...(heardSound ? { heardSound } : {}) });
+  if (!response?.success || !['idle','recording','finished'].includes(response.session?.phase)) {
+    throw new Error('Diagnosis unavailable. Reconnect ChatGPT or refresh before starting.');
+  }
+  diagnosticTabId = tab.id;
+  return response;
+}
+
+async function loadDiagnosis() {
+  try {
+    const response = await diagnosticRequest('diagnosticSessionStatus');
+    renderDiagnosis(response.session);
+  } catch {
+    // Older/disconnected content scripts do not implement guided sessions.
+    diagnosis.primary.disabled = false;
+    diagnosis.guide.textContent = 'Open the affected ChatGPT tab. If diagnosis cannot start, reconnect or refresh.';
+  }
+}
+
+async function runDiagnosis(action) {
+  if (diagnosticBusy) return;
+  diagnosticBusy = true;
+  diagnosis.primary.disabled = diagnosis.discard.disabled = diagnosis.restart.disabled = true;
+  diagnosis.output.classList.add('hidden');
+  try {
+    const response = await diagnosticRequest(action, action === 'finishDiagnosticSession' ? diagnosis.heard.value : undefined);
+    renderDiagnosis(response.session);
+    if (action !== 'finishDiagnosticSession') diagnosis.output.value = '';
+    if (action === 'finishDiagnosticSession') {
+      if (!response.report) {
+        diagnosis.guide.textContent = 'No recording found. Start diagnosis and reproduce the problem in this same chat without refreshing.';
+        return;
+      }
+      const text = JSON.stringify({ extensionVersion: chrome.runtime.getManifest().version, ...response.report });
+      // Keep a visible report for inspection even when clipboard access succeeds.
+      diagnosis.output.value = text;
+      diagnosis.output.classList.remove('hidden');
+      try {
+        await navigator.clipboard.writeText(text);
+        diagnosis.guide.textContent = 'Copied. Paste the report into your support chat. You can copy again if needed.';
+      } catch {
+        diagnosis.output.focus();
+        diagnosis.output.select();
+        diagnosis.guide.textContent = 'Clipboard unavailable. Copy the selected report manually.';
+      }
+    }
+  } catch {
+    diagnosis.guide.textContent = 'Diagnosis unavailable. Open the same ChatGPT tab and reconnect if needed; then try again.';
+  } finally {
+    diagnosticBusy = false;
+    diagnosis.primary.disabled = diagnosis.discard.disabled = diagnosis.restart.disabled = false;
+  }
+}
+
+diagnosis.primary.addEventListener('click', () => runDiagnosis(diagnosticPhase === 'idle' ? 'startDiagnosticSession' : 'finishDiagnosticSession'));
+diagnosis.restart.addEventListener('click', () => runDiagnosis('startDiagnosticSession'));
+diagnosis.discard.addEventListener('click', () => runDiagnosis('discardDiagnosticSession'));
+
 elements.copyDiagnostics.addEventListener('click', async () => {
   elements.copyDiagnostics.disabled = true;
   elements.diagnosticOutput.classList.add('hidden');
@@ -598,7 +693,7 @@ async function init() {
   buildSoundOptions();
   showTab('stats');
   try {
-    await Promise.all([loadSettings(), loadMetricsAndRender()]);
+    await Promise.all([loadSettings(), loadMetricsAndRender(), loadDiagnosis()]);
     await refreshHealth();
   } catch (error) {
     console.error('Chat Dinger: Popup setup failed.', error);

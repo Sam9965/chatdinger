@@ -2,19 +2,29 @@
 
 ## 架构与约束
 
-Fork 基于 upstream GitHub 2.0.31（f32857ae），2.0.33 是本 Fork 版本号，不代表合入商店 2.0.32 未公开的改动。
+Fork 基于 upstream GitHub 2.0.31（f32857ae），2.0.34 是本 Fork 版本号，不代表合入商店 2.0.32 未公开的改动。
 `background.js` 每小时/失败恢复时刷新官方 https://chatdinger.com/selectors.json，写入 `customSelectors`。
 面板保存 `localMainButtonSelectors`，一行一条 CSS selector，最多 12 条，每条最多 240 字符；非法 CSS 不保存；空列表只清本地。
 `content.js` 合并本地、远程、内置规则，去重并传给 `detector.js`；自动恢复不得用原始远程结果覆盖合并结果；已有标签页通过 storage.onChanged 生效。全局 Reset 会清除本地规则。
 `shared.js` 负责状态识别；`detector.js` 负责开始、结束、取消、切换会话；`background.js/offscreen.js` 负责声音。不要将找不到按钮等同于生成完成。
 
-## 诊断顺序（先证据，后修改）
+## Plan A：用户向导（默认，先证据后修复）
+
+用户只需要打开**有问题的 GPT 标签页** → 点击扩展首页的 **Start diagnosis** → 关闭弹窗、在同一个标签页正常发送一条能复现故障的消息 → 等网页自然完成 → 再打开扩展，选择是否听到声音（可选）→ **Finish & copy report** → 将报告粘贴给 Agent。不需要 F12、不需要 tab ID、不需要手动抓 DOM。可在新建或已有对话中测试；后台响铃问题可正常切换标签页，但回到原标签页结束录制。不要中途刷新、关闭测试标签或主动 Retry connection；自动恢复保留原行为。若需要重复导出，点击 Copy report again；Discard 清除本轮报告；Start a new diagnosis 开新轮次。
+
+诊断是按标签页、仅用户主动开启的内存会话，关闭弹窗不停止；无录制时不安装诊断观察器或定时器。45 分钟自动结束，保留首 8 个及最近的变化采样（总计最多 48，记录丢弃数），每秒兜底采样，DOM 变化节流补采样；后台定时器可能被浏览器限频，不能保证捕获极短变化。结束后保留报告供重新复制，页面刷新/关闭则丢失。录制不主动请求服务器、不发送报告、不修改选择器、不改变通知状态机；现有自动恢复/可选错误报告仍按原设置运行。
+
+报告 format 2 包含本地/服务器/内置 selector 列表与每阶段匹配数、候选控件的有限属性、状态信号、配置指纹、声音事件及用户听感。候选控件独立于已配置 selector 捕获；未知 label/id 做脱敏，占位符不代表实际属性值；不采集聊天文本、输入值、URL、Cookie、Token 或整页 HTML。自定义 selector 是用户提供的配置，分享前检查其中没有私人字符串。报告仅手动复制，不自动上传。
+
+Agent 优先分析单份报告：开始/中途/结束的样本、配置指纹是否变化、`globalControls/scopedControls`、匹配数、`buttonState`、`busy/idle/tracked`、`response_start/response_end`、`sound.events` 与用户听感。不能把不同标签页/不同轮次混当一次，也不能把被截断/未采到的信号视为不存在。若能通过补充面板 selector 修复，则给出精确规则和复验步骤，无需改代码。若没有录到必要证据，再执行 Plan B。
+
+## Plan B：开发者手动诊断（仅当 Plan A 无法定位）
 
 1. 点击 Test：若无声，检查音频；若正常，继续检测状态排查。确认 Alerts 和 Active-tab dings。
 2. 打开受影响 GPT 标签页，面板 Settings → Diagnostics → Copy diagnostics。选择器配置见 Advanced: DOM selectors。
 3. 如需指定后台标签，打开 chrome://extensions/ → 开发者模式 → Chat Dinger Service Worker → Console，运行 [collect-extension-diagnostics.js](collect-extension-diagnostics.js)（填入正确 tab ID；未填写只列 ID）。不执行修复、不刷新配置。
 4. 新建或已有对话发送长 Thinking 问题，记录是否响铃；保留同一个 tab ID。读取完成后的诊断。若仍缺信息，在发送前/生成中/完成后三次运行 [inspect-selector-matches.js](inspect-selector-matches.js)：GPT 页 F12 Console 的执行环境选择 Chat Dinger，不是默认 top。另可使用 upstream `scripts/capture-chatgpt-controls.js`；生成期间用 Ctrl+Shift+C 选择实际停止按钮，然后在 Console 执行 `copy(($0.closest('button, [role="button"]') || $0).outerHTML)`。若按钮不在输入框也要记录。提交前检查输出，删除任何私人属性；禁止复制消息正文、页面 HTML、URL、Cookie 或 Token。
-5. 对比 `globalControls/scopedControls`、`buttonState`、`busy/idle/tracked`、`response_start/response_end`、`sound.events`。同时核对 selectorRevision、selectorSources 与本地/服务器规则。不同标签的记录不能当作同一次试验。
+5. 对比与 Plan A 相同的证据；必要时增加特定阶段采样。仅在证据明确后改代码。
 
 | 证据 | 修复入口 |
 |---|---|
@@ -34,5 +44,6 @@ Fork 基于 upstream GitHub 2.0.31（f32857ae），2.0.33 是本 Fork 版本号�
 
 - `npm ci` / `npm run check` / `npm run package`；本地规则不被远程刷新或恢复覆盖，非法/空值、重复规则、重载持久化、清除本地、全局 reset。
 - Chrome 加载未打包 Fork，禁用原版，分别验证新建/已有对话、中文停止控件、长 Thinking 与工具调用、后台标签页、手动停止不误响、只响一次。服务端自动刷新后重复测试。不可将 jsdom 测试当作浏览器证据。
+- 向导验收：未启动无额外录制，开始后关闭/重开弹窗，自动捕获未匹配控制、配置更新及长回复变化；结束复制/手动复制兜底/再次复制/丢弃/超时；新建对话和后台标签；无聊天文本，无自动上传；与正常通知互不干扰。
 - 若需要更新上游，先比较变更与测试，保留独立配置；无需新建自己的配置服务器。
 - 分支/提交中记录 SHA、测试命令与结果、实际未验证项，优先小范围修复，不重写状态机。

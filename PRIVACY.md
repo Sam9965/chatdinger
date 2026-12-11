@@ -12,7 +12,7 @@ Chat Dinger stores these items in `chrome.storage.local`:
 - Whether you said that you heard the test sound during setup.
 - Local use totals, response times, streaks, and achievement state.
 - Whether the store review popup has appeared and whether the review link was clicked.
-- A cached list of ChatGPT interface selectors.
+- A cached list of ChatGPT interface selectors and user-authored local selector additions.
 - The time of the last selector update.
 - The latest detection failure and the time of the latest repair request.
 - Your error-report setting and the time of the latest report attempt.
@@ -60,6 +60,8 @@ The **Copy diagnostics** button copies recent detection events, sound results, a
 These events stay in the page memory until the page closes or refreshes.
 The report contains no chat text, chat URLs, or conversation identifiers.
 The button copies the report to your clipboard. It does not send the report to a server.
+
+The Fork's **Start diagnosis** button starts an optional, bounded recording in the current ChatGPT tab. It records selector rules and match counts, limited control attributes (unknown labels and IDs are redacted), detection state changes and sound outcomes. It does not collect chat text, input values, page URLs, conversation IDs, cookies or tokens. Recording ends on request or after 45 minutes; it is held in page memory, lost on refresh or close, and can be discarded. The report is copied only on request, never uploaded by the guided recorder. Review your own custom selectors before sharing because they are user-authored strings. Existing optional error reports remain governed by their separate setting.
 
 ## Uninstall page
 
