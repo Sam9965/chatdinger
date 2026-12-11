@@ -330,8 +330,10 @@ test('the reported Brave home push and uc replacement produce one confirmed soun
   assert.equal(h.messages.filter(m => m.action === 'playNotificationSound').length, 1);
 });
 
-test('unscoped Chinese stop button is recognized without old composer attributes', async t => {
-  const h = await harness(t);
+test('a configured local rule recognizes the Chinese stop button without old composer attributes', async t => {
+  const h = await harness(t, [], { stored: {
+    localMainButtonSelectors: ['button.size-token-button-composer[aria-label="停止"]']
+  } });
   const old = h.window.document.querySelector('.bg-composer-primary');
   old.hidden = true;
   const stop = h.window.document.createElement('button');
@@ -373,7 +375,9 @@ test('local rules survive server storage updates and successful automatic recove
 });
 
 test('unrelated Chinese Stop control does not start a response', async t => {
-  const h = await harness(t);
+  const h = await harness(t, [], { stored: {
+    localMainButtonSelectors: ['button.size-token-button-composer[aria-label="停止"]']
+  } });
   // Force the global fallback, where a broad Stop selector could false-trigger.
   h.window.document.querySelector('.bg-composer-primary').remove();
   const stop = h.window.document.createElement('button');
@@ -464,4 +468,17 @@ test('guided recording pins mid-response control loss, recovery and final ding',
   assert.ok(report.timeline.some(e => e.event === 'response_end'));
   assert.ok(report.timeline.some(e => e.event === 'sound' && e.outcome === 'started'));
   assert.equal(h.messages.filter(m => m.action === 'playNotificationSound').length, 1);
+});
+
+test('unconfigured Chinese stop control is not injected into the effective selector list', async t => {
+  const h = await harness(t);
+  const old = h.window.document.querySelector('.bg-composer-primary');
+  old.remove();
+  const stop = h.window.document.createElement('button');
+  stop.className = 'size-token-button-composer bg-neutral-solid';
+  stop.setAttribute('aria-label', '停止');
+  h.window.document.querySelector('main').appendChild(stop);
+  await h.advance(2000);
+  assert.equal(h.status().isGenerating, false);
+  assert.equal(h.send({ action: 'getDiagnostics' }).selectorSources.localCount, 0);
 });

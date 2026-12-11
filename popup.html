@@ -29,28 +29,6 @@
       </div>
     </section>
 
-    <section class="diagnose-panel" aria-label="Guided diagnosis">
-      <div class="diagnose-row">
-        <button id="diagnose-primary" class="secondary-button" type="button" disabled>Start diagnosis</button>
-        <button id="diagnose-discard" class="text-button hidden" type="button">Discard</button>
-        <button id="diagnose-return" class="text-button hidden" type="button">Open test chat</button>
-      </div>
-      <p id="diagnose-guide" class="setting-note" role="status" aria-live="polite">Record one reply if alerts do not work.</p>
-      <div id="diagnose-observation" class="diagnose-row hidden">
-        <label for="diagnose-heard">Did you hear a ding?</label>
-        <select id="diagnose-heard" class="dropdown">
-          <option value="unsure">Not sure</option>
-          <option value="heard">Yes</option>
-          <option value="not_heard">No</option>
-        </select>
-      </div>
-      <div class="diagnose-row">
-        <button id="diagnose-download" class="text-button hidden" type="button">Save full JSON</button>
-        <button id="diagnose-restart" class="text-button hidden" type="button">Start a new diagnosis</button>
-      </div>
-      <textarea id="diagnose-report" class="hidden" rows="4" readonly aria-label="Guided diagnostic report"></textarea>
-    </section>
-
     <div class="content">
       <section id="tab-stats" role="tabpanel" aria-labelledby="tab-stats-btn">
         <div class="wait-metric">
@@ -93,16 +71,49 @@
           </div>
         </div>
 
-        <div class="settings-group selector-group">
-          <h2 class="eyebrow">Advanced: DOM selectors</h2>
+        <div class="settings-group">
+          <div class="setting-row"><label for="ui-language">Language</label><select id="ui-language" class="dropdown language-select"><option value="en">English</option><option value="zh-CN">简体中文</option></select></div>
+        </div>
+
+        <details id="advanced-selectors" class="settings-group selector-group">
+          <summary class="eyebrow">Advanced: DOM selectors</summary>
           <label for="local-selectors">Local additions (one CSS selector per line)</label>
           <p class="setting-note">Combined with server and built-in rules. Server refresh cannot overwrite your additions. Save an empty list to clear only local rules.</p>
-          <textarea id="local-selectors" rows="4" spellcheck="false" placeholder='button[aria-label="停止"]'></textarea>
+          <textarea id="local-selectors" rows="4" spellcheck="false" placeholder='button[data-example="stop"]'></textarea>
           <button id="save-local-selectors" class="secondary-button" type="button">Save local selectors</button>
-          <label for="server-selectors">Server rules (read-only)</label>
-          <textarea id="server-selectors" rows="4" readonly spellcheck="false"></textarea>
+          <button id="view-server-selectors" class="text-button" type="button" aria-expanded="false" aria-controls="server-selectors">View server rules</button>
+          <textarea id="server-selectors" class="hidden" rows="4" readonly spellcheck="false" aria-label="Server rules (read-only)"></textarea>
           <p id="selector-feedback" class="setting-note" role="status" aria-live="polite"></p>
-        </div>
+          <div class="diagnose-panel" aria-label="Guided diagnosis">
+      <div class="diagnose-row">
+        <button id="diagnose-primary" class="secondary-button" type="button" disabled>Start diagnosis</button>
+        <button id="diagnose-discard" class="text-button hidden" type="button">Discard</button>
+        <button id="diagnose-return" class="text-button hidden" type="button">Open test chat</button>
+      </div>
+      <p id="diagnose-guide" class="setting-note" role="status" aria-live="polite">Record one reply if alerts do not work.</p>
+      <div id="diagnose-observation" class="diagnose-row hidden">
+        <label for="diagnose-heard">Did you hear a ding?</label>
+        <select id="diagnose-heard" class="dropdown">
+          <option value="unsure">Not sure</option>
+          <option value="heard">Yes</option>
+          <option value="not_heard">No</option>
+        </select>
+      </div>
+      <div class="diagnose-row">
+        <button id="diagnose-download" class="text-button hidden" type="button">Save full JSON</button>
+        <button id="diagnose-restart" class="text-button hidden" type="button">Start a new diagnosis</button>
+      </div>
+      <textarea id="diagnose-report" class="hidden" rows="4" readonly aria-label="Guided diagnostic report"></textarea>
+    </div>
+          <div class="diagnostic-project-setting">
+            <label for="diagnostic-project">Project name for AI diagnosis</label>
+            <div class="diagnose-row">
+              <input id="diagnostic-project" type="text" maxlength="120" spellcheck="false" autocomplete="off" placeholder="Sam9965/chatdinger">
+              <button id="save-diagnostic-project" class="secondary-button" type="button">Save</button>
+            </div>
+            <p class="setting-note">Included with the English diagnosis instruction in copied and saved reports. Leave blank and save to restore the default.</p>
+          </div>
+        </details>
 
         <div class="settings-group reset-group">
           <div class="setting-row"><div class="setting-copy">Settings &amp; stats<span class="setting-note">Stored on this device.</span></div><button id="delete-stats" class="danger-button" type="button">Reset</button></div>
@@ -115,14 +126,6 @@
 
         <div class="settings-group diagnostics-group">
           <h2 class="eyebrow">Diagnostics</h2>
-          <div class="diagnostic-project-setting">
-            <label for="diagnostic-project">Project name for AI diagnosis</label>
-            <div class="diagnose-row">
-              <input id="diagnostic-project" type="text" maxlength="120" spellcheck="false" autocomplete="off" placeholder="Sam9965/chatdinger">
-              <button id="save-diagnostic-project" class="secondary-button" type="button">Save</button>
-            </div>
-            <p class="setting-note">Included with the English diagnosis instruction in copied and saved reports. Leave blank and save to restore the default.</p>
-          </div>
           <div class="setting-row"><label for="diagnostics-toggle">Send error reports</label><input class="checkbox" id="diagnostics-toggle" type="checkbox"></div>
           <p class="setting-note">Optional. Sends error codes and versions to help find failures. If you uninstall, the latest code, version, and time also reach the uninstall page. No chat text is sent.</p>
           <button id="copy-diagnostics" class="secondary-button" type="button">Copy diagnostics</button>

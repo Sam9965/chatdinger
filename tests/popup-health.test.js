@@ -345,3 +345,21 @@ test('diagnostic project setting is saved, used by export, and blank restores de
   assert.equal(stored.diagnosticProject, 'Sam9965/chatdinger');
   assert.equal(h.element('diagnostic-project').value, 'Sam9965/chatdinger');
 });
+
+test('advanced tools are grouped and server rules are collapsed until requested', async t => {
+  const h = await harness(t, { success: true, monitoring: true });
+  const advanced = h.element('advanced-selectors');
+  for (const id of ['local-selectors', 'server-selectors', 'diagnose-primary', 'diagnostic-project']) {
+    assert.ok(advanced.contains(h.element(id)));
+  }
+  assert.equal(advanced.open, false);
+  const toggle = h.element('view-server-selectors');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.ok(h.element('server-selectors').classList.contains('hidden'));
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(h.element('server-selectors').classList.contains('hidden'), false);
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.ok(h.element('server-selectors').classList.contains('hidden'));
+});

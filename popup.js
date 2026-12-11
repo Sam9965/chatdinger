@@ -123,8 +123,16 @@ const selectorPanel = {
   local: document.getElementById('local-selectors'),
   server: document.getElementById('server-selectors'),
   save: document.getElementById('save-local-selectors'),
-  feedback: document.getElementById('selector-feedback')
+  feedback: document.getElementById('selector-feedback'),
+  viewServer: document.getElementById('view-server-selectors')
 };
+
+selectorPanel.viewServer.addEventListener('click', () => {
+  const expanded = selectorPanel.viewServer.getAttribute('aria-expanded') !== 'true';
+  selectorPanel.viewServer.setAttribute('aria-expanded', String(expanded));
+  selectorPanel.server.classList.toggle('hidden', !expanded);
+  selectorPanel.viewServer.textContent = expanded ? 'Hide server rules' : 'View server rules';
+});
 
 function renderServerSelectors(value) {
   const config = ChatDingerShared.validateSelectorConfig(value);
@@ -541,6 +549,10 @@ async function loadDiagnosis() {
     }
     const response = await diagnosticRequest('diagnosticSessionStatus');
     renderDiagnosis(response.session);
+    if (response.session.phase !== 'idle') {
+      showTab('settings');
+      document.getElementById('advanced-selectors').open = true;
+    }
     if (hadRecording && response.session.phase === 'idle') {
       diagnosis.guide.textContent = 'Previous recording ended when the test page was refreshed or closed. Start again in the affected chat.';
     }
