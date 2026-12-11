@@ -183,3 +183,23 @@ test('the header alerts switch and the settings switch stay in sync and save', a
   assert.equal(h.element('quick-enabled-toggle').checked, true);
   assert.deepEqual(saved, [false, true]);
 });
+
+test('local selector panel validates and saves only its independent storage key', async t => {
+  const h = await harness(t, { success: true, monitoring: true });
+  const writes = [];
+  h.window.chrome.storage.local.set = async value => writes.push(JSON.parse(JSON.stringify(value)));
+  const input = h.element('local-selectors');
+  const save = h.element('save-local-selectors');
+  input.value = 'button[aria-label="停止"]\nbutton[aria-label="停止"]';
+  save.click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(writes, [{ localMainButtonSelectors: ['button[aria-label="停止"]'] }]);
+  input.value = '[';
+  save.click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(writes.length, 1);
+  input.value = '';
+  save.click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(writes[1], { localMainButtonSelectors: [] });
+});

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { JSDOM } = require('jsdom');
 
-async function harness(t, responses = [], { navigation = false, html } = {}) {
+async function harness(t, responses = [], { navigation = false, html, stored = {}, recoveryConfig } = {}) {
   const dom = new JSDOM(html || `<main><div data-composer-footer-responsive>
     <div data-composer-markdown contenteditable="true" role="textbox" aria-label="Ask ChatGPT" class="ProseMirror"></div>
     <div class="flex items-center"><span class="contents"><button class="flex items-center gap-1" aria-label="Dictate"></button></span>
@@ -42,9 +42,13 @@ async function harness(t, responses = [], { navigation = false, html } = {}) {
           if (response instanceof Error) throw response;
           return response;
         }
+        if (message.action === 'refreshSelectors' && recoveryConfig) {
+          stored.customSelectors = recoveryConfig;
+          return window.JSON.parse(JSON.stringify({ success: true, config: recoveryConfig }));
+        }
         return { success: true };
       } },
-    storage: { local: { get: async () => ({}) }, onChanged: { addListener: fn => { storageListener = fn; } } }
+    storage: { local: { get: async () => window.JSON.parse(JSON.stringify(stored)) }, onChanged: { addListener: fn => { storageListener = fn; } } }
   };
   for (const file of ['shared.js', 'detector.js', 'content.js']) window.eval(readFileSync(file, 'utf8'));
   t.after(() => { window.dispatchEvent(new window.PageTransitionEvent('pagehide')); window.close(); });
@@ -324,4 +328,46 @@ test('the reported Brave home push and uc replacement produce one confirmed soun
   assert.doesNotMatch(JSON.stringify(diagnostics), /PRIVATE|https?:/);
   await h.advance(15000);
   assert.equal(h.messages.filter(m => m.action === 'playNotificationSound').length, 1);
+});
+
+test('unscoped Chinese stop button is recognized without old composer attributes', async t => {
+  const h = await harness(t);
+  const old = h.window.document.querySelector('.bg-composer-primary');
+  old.hidden = true;
+  const stop = h.window.document.createElement('button');
+  stop.setAttribute('aria-label', '停止');
+  stop.className = 'size-token-button-composer bg-neutral-solid';
+  h.window.document.querySelector('main').appendChild(stop);
+  await h.advance(2000);
+  assert.equal(h.status().state, 'generating');
+  stop.remove();
+  old.hidden = false;
+  await h.advance(2000);
+  assert.equal(h.messages.filter(m => m.action === 'playNotificationSound').length, 1);
+});
+
+test('local rules survive server storage updates and successful automatic recovery', async t => {
+  const remote = JSON.parse(readFileSync('selectors.json', 'utf8'));
+  const stored = { localMainButtonSelectors: ['button[data-local-stop]'] };
+  const h = await harness(t, [], { stored, recoveryConfig: remote });
+  const old = h.window.document.querySelector('.bg-composer-primary');
+  old.remove();
+  await h.advance(15000);
+  assert.ok(h.messages.some(m => m.action === 'refreshSelectors'));
+  const stop = h.window.document.createElement('button');
+  stop.setAttribute('data-local-stop', '');
+  stop.setAttribute('aria-label', 'Stop');
+  h.window.document.querySelector('main').appendChild(stop);
+  await h.advance(2000);
+  assert.equal(h.status().state, 'generating');
+  h.storageListener({ customSelectors: { newValue: remote } }, 'local');
+  await h.advance(1000);
+  assert.equal(h.status().state, 'generating');
+  assert.equal(h.send({ action: 'getDiagnostics' }).selectorSources.localCount, 1);
+  stop.remove();
+  h.window.document.querySelector('[data-composer-footer-responsive]').appendChild(old);
+  await h.advance(2000);
+  assert.equal(h.messages.filter(m => m.action === 'playNotificationSound').length, 1);
+  h.storageListener({ localMainButtonSelectors: { newValue: [] } }, 'local');
+  assert.equal(h.send({ action: 'getDiagnostics' }).selectorSources.localCount, 0);
 });

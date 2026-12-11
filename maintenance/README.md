@@ -1,0 +1,38 @@
+# Chat Dinger Agent 维护指南
+
+## 架构与约束
+
+Fork 基于 upstream GitHub 2.0.31（f32857ae），2.0.33 是本 Fork 版本号，不代表合入商店 2.0.32 未公开的改动。
+`background.js` 每小时/失败恢复时刷新官方 https://chatdinger.com/selectors.json，写入 `customSelectors`。
+面板保存 `localMainButtonSelectors`，一行一条 CSS selector，最多 12 条，每条最多 240 字符；非法 CSS 不保存；空列表只清本地。
+`content.js` 合并本地、远程、内置规则，去重并传给 `detector.js`；自动恢复不得用原始远程结果覆盖合并结果；已有标签页通过 storage.onChanged 生效。全局 Reset 会清除本地规则。
+`shared.js` 负责状态识别；`detector.js` 负责开始、结束、取消、切换会话；`background.js/offscreen.js` 负责声音。不要将找不到按钮等同于生成完成。
+
+## 诊断顺序（先证据，后修改）
+
+1. 点击 Test：若无声，检查音频；若正常，继续检测状态排查。确认 Alerts 和 Active-tab dings。
+2. 打开受影响 GPT 标签页，面板 Settings → Diagnostics → Copy diagnostics。选择器配置见 Advanced: DOM selectors。
+3. 如需指定后台标签，打开 chrome://extensions/ → 开发者模式 → Chat Dinger Service Worker → Console，运行 [collect-extension-diagnostics.js](collect-extension-diagnostics.js)（填入正确 tab ID；未填写只列 ID）。不执行修复、不刷新配置。
+4. 新建或已有对话发送长 Thinking 问题，记录是否响铃；保留同一个 tab ID。读取完成后的诊断。若仍缺信息，在发送前/生成中/完成后三次运行 [inspect-selector-matches.js](inspect-selector-matches.js)：GPT 页 F12 Console 的执行环境选择 Chat Dinger，不是默认 top。另可使用 upstream `scripts/capture-chatgpt-controls.js`；生成期间用 Ctrl+Shift+C 选择实际停止按钮，然后在 Console 执行 `copy(($0.closest('button, [role="button"]') || $0).outerHTML)`。若按钮不在输入框也要记录。提交前检查输出，删除任何私人属性；禁止复制消息正文、页面 HTML、URL、Cookie 或 Token。
+5. 对比 `globalControls/scopedControls`、`buttonState`、`busy/idle/tracked`、`response_start/response_end`、`sound.events`。同时核对 selectorRevision、selectorSources 与本地/服务器规则。不同标签的记录不能当作同一次试验。
+
+| 证据 | 修复入口 |
+|---|---|
+| 找不到控件 / generation_unconfirmed | 先补面板 selector，验证匹配实际控件 |
+| 匹配但 isGenerating 错误 | shared.js 状态分类 |
+| 开始后 controls_missing 或没有 response_end | detector.js，检查各阶段 DOM；不能直接将缺失视为完成 |
+| response_end 有但无 requested/started | content/background/offscreen，检查主动静音与音频 |
+| 配置保存后恢复丢失 | 检查独立 storage key、storage change 和 recovery 调用链 |
+
+## 已知 2026-12-10 中文界面案例
+
+停止按钮只有 aria-label="停止"、size-token-button-composer、bg-neutral-solid 等属性，无旧 id/data-testid；旧选择器在生成期间匹配 0。shared.js 已识别 stop-label。面板追加 `button[aria-label="停止"]` 实际验证能识别开始/结束并响铃；本 Fork 内置该规则。
+另一次长响应在约 255 秒后控件消失，发生三次 controls_missing，约 603 秒后响铃；无法仅凭日志判定是远程覆盖还是 DOM 切换。不要声称已解决该问题；用三阶段/多阶段采样验证。
+注意旧版的 selectorRevision 回到原值可能是服务器覆盖的线索，不能仅凭它证明覆盖发生时间。
+
+## 验收
+
+- `npm ci` / `npm run check` / `npm run package`；本地规则不被远程刷新或恢复覆盖，非法/空值、重复规则、重载持久化、清除本地、全局 reset。
+- Chrome 加载未打包 Fork，禁用原版，分别验证新建/已有对话、中文停止控件、长 Thinking 与工具调用、后台标签页、手动停止不误响、只响一次。服务端自动刷新后重复测试。不可将 jsdom 测试当作浏览器证据。
+- 若需要更新上游，先比较变更与测试，保留独立配置；无需新建自己的配置服务器。
+- 分支/提交中记录 SHA、测试命令与结果、实际未验证项，优先小范围修复，不重写状态机。

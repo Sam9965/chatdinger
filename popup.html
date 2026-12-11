@@ -71,6 +71,17 @@
           </div>
         </div>
 
+        <div class="settings-group selector-group">
+          <h2 class="eyebrow">Advanced: DOM selectors</h2>
+          <label for="local-selectors">Local additions (one CSS selector per line)</label>
+          <p class="setting-note">Combined with server and built-in rules. Server refresh cannot overwrite your additions. Save an empty list to clear only local rules.</p>
+          <textarea id="local-selectors" rows="4" spellcheck="false" placeholder='button[aria-label="停止"]'></textarea>
+          <button id="save-local-selectors" class="secondary-button" type="button">Save local selectors</button>
+          <label for="server-selectors">Server rules (read-only)</label>
+          <textarea id="server-selectors" rows="4" readonly spellcheck="false"></textarea>
+          <p id="selector-feedback" class="setting-note" role="status" aria-live="polite"></p>
+        </div>
+
         <div class="settings-group reset-group">
           <div class="setting-row"><div class="setting-copy">Settings &amp; stats<span class="setting-note">Stored on this device.</span></div><button id="delete-stats" class="danger-button" type="button">Reset</button></div>
           <div id="delete-confirm" class="confirm-row hidden" role="group" aria-label="Confirm reset">

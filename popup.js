@@ -119,8 +119,47 @@ function updateSettingsUI() {
   elements.soundSelect.value = currentSettings.selectedSound;
 }
 
+const selectorPanel = {
+  local: document.getElementById('local-selectors'),
+  server: document.getElementById('server-selectors'),
+  save: document.getElementById('save-local-selectors'),
+  feedback: document.getElementById('selector-feedback')
+};
+
+function renderServerSelectors(value) {
+  const config = ChatDingerShared.validateSelectorConfig(value);
+  selectorPanel.server.value = config?.mainButtonSelectors.join('\n') || '';
+}
+
+function renderLocalSelectors(value) {
+  const rules = ChatDingerShared.validateLocalSelectors(value, document) || [];
+  selectorPanel.local.value = rules.join('\n');
+}
+
+selectorPanel.save.addEventListener('click', async () => {
+  const lines = [...new Set(selectorPanel.local.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
+  const rules = ChatDingerShared.validateLocalSelectors(lines, document);
+  if (!rules) {
+    selectorPanel.feedback.textContent = 'Invalid CSS selector, or more than 12 rules / 240 characters per rule. Nothing saved.';
+    return;
+  }
+  selectorPanel.save.disabled = true;
+  try {
+    await chrome.storage.local.set({ localMainButtonSelectors: rules });
+    renderLocalSelectors(rules);
+    selectorPanel.feedback.textContent = 'Local rules saved. Server rules are unchanged.';
+  } catch {
+    selectorPanel.feedback.textContent = 'Could not save local rules.';
+  } finally {
+    selectorPanel.save.disabled = false;
+  }
+});
+
 async function loadSettings() {
-  const { chatAlertSettings, diagnosticsEnabled } = await chrome.storage.local.get(['chatAlertSettings', 'diagnosticsEnabled']);
+  const { chatAlertSettings, diagnosticsEnabled, customSelectors, localMainButtonSelectors } =
+    await chrome.storage.local.get(['chatAlertSettings', 'diagnosticsEnabled', 'customSelectors', 'localMainButtonSelectors']);
+  renderServerSelectors(customSelectors);
+  renderLocalSelectors(localMainButtonSelectors);
   elements.diagnosticsToggle.checked = diagnosticsEnabled === true;
   currentSettings = normalizeSettings(chatAlertSettings);
   updateSettingsUI();
@@ -544,6 +583,10 @@ elements.confirmDelete.addEventListener('click', async () => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.customSelectors) renderServerSelectors(changes.customSelectors.newValue);
+  if (area === 'local' && changes.localMainButtonSelectors && changes.localMainButtonSelectors.newValue === undefined) {
+    renderLocalSelectors([]);
+  }
   if (area === 'local' && (changes.dingerMetrics || changes.soundPlayCount)) loadMetricsAndRender();
   if (area === 'local' && changes.chatAlertSettings) {
     currentSettings = normalizeSettings(changes.chatAlertSettings.newValue);

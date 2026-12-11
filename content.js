@@ -41,6 +41,8 @@ const SELECTOR_LENGTH_LIMIT = 240;
 
 let settings = normalizeSettings({});
 let currentChatGptSelectors = [...CHATGPT_BUTTON_SELECTORS];
+let serverSelectors = [];
+let localSelectors = [];
 let detector = null;
 let generationTimeStart = null;
 let completionInFlight = false;
@@ -119,20 +121,22 @@ function validatedSelectorList(value) {
   return [...new Set(value.slice(0, SELECTOR_LIMIT).filter(isSafeSelector))];
 }
 
-function applyCustomSelectors(rawSelectors) {
-  const custom = Shared?.validateSelectorConfig?.(rawSelectors);
-  if (!custom) {
-    currentChatGptSelectors = [...CHATGPT_BUTTON_SELECTORS];
-    return;
-  }
-  const mainButtonSelectors = validatedSelectorList(custom.mainButtonSelectors);
-  currentChatGptSelectors = [...new Set([...mainButtonSelectors, ...CHATGPT_BUTTON_SELECTORS])];
+function readServerSelectors(rawSelectors) {
+  const custom = Shared.validateSelectorConfig(rawSelectors);
+  return custom ? validatedSelectorList(custom.mainButtonSelectors) : [];
+}
+
+function applySelectorSources() {
+  currentChatGptSelectors = [...new Set([...localSelectors, ...serverSelectors, ...CHATGPT_BUTTON_SELECTORS])];
+  detector?.setSelectors(currentChatGptSelectors);
 }
 
 async function loadState() {
-  const result = await chrome.storage.local.get(['chatAlertSettings', 'customSelectors']);
+  const result = await chrome.storage.local.get(['chatAlertSettings', 'customSelectors', 'localMainButtonSelectors']);
   settings = normalizeSettings(result.chatAlertSettings);
-  applyCustomSelectors(result.customSelectors);
+  serverSelectors = readServerSelectors(result.customSelectors);
+  localSelectors = Shared.validateLocalSelectors(result.localMainButtonSelectors, document) || [];
+  applySelectorSources();
 }
 
 function markGenerationEnd() {
@@ -317,6 +321,8 @@ function onRuntimeMessage(message, sender, sendResponse) {
   if (message?.action === 'getDiagnostics' && sender?.id === chrome.runtime.id && !sender.tab) {
     sendResponse({ success: true, status: currentStatus(),
       detector: detector?.getDiagnostics?.() || null,
+      selectorSources: { localCount: localSelectors.length, serverCount: serverSelectors.length,
+        effectiveCount: currentChatGptSelectors.length },
       sound: { enabled: settings.enabled, notifyOnActiveTab: settings.notifyOnActiveTab,
         volume: settings.volume, failed: audioFailed, events: soundEvents.map(event => ({ ...event })) } });
     return false;
@@ -346,9 +352,12 @@ function onStorageChanged(changes, namespace) {
     detector?.setEnabled(settings.enabled);
     if (!settings.enabled || !settings.markUnreadTab) clearUnreadTitle();
   }
-  if (changes.customSelectors) {
-    applyCustomSelectors(changes.customSelectors.newValue);
-    detector?.setSelectors(currentChatGptSelectors);
+  if (changes.customSelectors || changes.localMainButtonSelectors) {
+    if (changes.customSelectors) serverSelectors = readServerSelectors(changes.customSelectors.newValue);
+    if (changes.localMainButtonSelectors) {
+      localSelectors = Shared.validateLocalSelectors(changes.localMainButtonSelectors.newValue, document) || [];
+    }
+    applySelectorSources();
     detector?.check();
   }
 }
@@ -371,10 +380,14 @@ async function init() {
     document, window, getButtonState: Shared.getChatGPTButtonState,
     refresh: async () => {
       const result = await chrome.runtime.sendMessage({ action: 'refreshSelectors', reason: 'recovery' });
-      if (result?.config) {
-        applyCustomSelectors(result.config);
+      if (result?.success && result.config) {
+        // Read storage again rather than letting an in-flight recovery replace
+        // a newer local edit. The detector must not apply the raw server config.
+        const stored = await chrome.storage.local.get('customSelectors');
+        serverSelectors = readServerSelectors(stored.customSelectors);
+        applySelectorSources();
       }
-      return result;
+      return { success: result?.success, retryAfterMs: result?.retryAfterMs };
     },
     onHealth: publishHealth,
     onComplete: duration => {
