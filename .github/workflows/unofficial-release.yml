@@ -1,0 +1,60 @@
+name: Build unofficial prerelease
+
+on:
+  push:
+    tags:
+      - 'sam9965-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'Sam9965/chatdinger'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require documented media redistribution rights
+        run: |
+          test -s release-media-audit.md || {
+            echo 'Publication blocked: record creator, source and distribution license for each bundled sound and image in release-media-audit.md. See THIRD_PARTY_NOTICES.md.'
+            exit 1
+          }
+          test "$GITHUB_REF_NAME" = "sam9965-v$(node -p "require('./manifest.json').version")-r1"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run package
+      - name: Name and checksum the unofficial archive
+        run: |
+          version="$(node -p "require('./manifest.json').version")"
+          mv "dist/chat-dinger-$version.zip" "dist/chat-dinger-$GITHUB_REF_NAME.zip"
+          cd dist
+          sha256sum "chat-dinger-$GITHUB_REF_NAME.zip" > "chat-dinger-$GITHUB_REF_NAME.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unofficial-package
+          path: dist/chat-dinger-sam9965-v*
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.repository == 'Sam9965/chatdinger'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unofficial-package
+          path: dist
+      - name: Publish fork-only prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --prerelease \
+            --title "Chat Dinger $GITHUB_REF_NAME (unofficial)" \
+            --notes "Unofficial community test build for upstream PR rumblelab/chatdinger#25. Not a Chrome Web Store release or endorsed by the upstream maintainer. Extract the ZIP and use Load unpacked; disable the official extension while testing. Existing installations may have separate settings. See the upstream PR and the source at this tag. All bundled media require documented redistribution rights."
