@@ -232,7 +232,7 @@ test('guided popup starts, finishes and exports the user observation', async t =
   h.element('diagnose-primary').click();
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(JSON.parse(copied).heardSound, 'not_heard');
-  assert.equal(JSON.parse(copied).project, 'Sam9965/chatdinger');
+  assert.equal(JSON.parse(copied).project, 'rumblelab/chatdinger');
   assert.match(JSON.parse(copied).instruction, /Begin diagnosis/);
   assert.equal(JSON.parse(copied).format, 2);
   assert.equal(h.element('diagnose-primary').textContent, 'Copy report again');
@@ -318,14 +318,14 @@ test('Save full JSON exports the original retained report, not the clipboard sum
   assert.equal(clicked, true);
   assert.equal(saved.type, 'application/json');
   assert.deepEqual(JSON.parse(saved.parts[0]).samples, report.samples);
-  assert.equal(JSON.parse(saved.parts[0]).project, 'Sam9965/chatdinger');
+  assert.equal(JSON.parse(saved.parts[0]).project, 'rumblelab/chatdinger');
   assert.match(JSON.parse(saved.parts[0]).instruction, /Begin diagnosis/);
   assert.match(h.element('diagnose-guide').textContent, /Full JSON download requested/);
 });
 
 test('diagnostic project setting is saved, used by export, and blank restores default', async t => {
   const h = await harness(t, { success: true, monitoring: true }, undefined, { phase: 'finished' });
-  assert.equal(h.element('diagnostic-project').value, 'Sam9965/chatdinger');
+  assert.equal(h.element('diagnostic-project').value, 'rumblelab/chatdinger');
   const stored = {};
   h.window.chrome.storage.local.set = async values => Object.assign(stored, values);
   h.window.chrome.storage.local.get = async () => ({ ...stored });
@@ -343,8 +343,8 @@ test('diagnostic project setting is saved, used by export, and blank restores de
   h.element('diagnostic-project').value = '';
   h.element('save-diagnostic-project').click();
   await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(stored.diagnosticProject, 'Sam9965/chatdinger');
-  assert.equal(h.element('diagnostic-project').value, 'Sam9965/chatdinger');
+  assert.equal(stored.diagnosticProject, 'rumblelab/chatdinger');
+  assert.equal(h.element('diagnostic-project').value, 'rumblelab/chatdinger');
 });
 
 test('advanced tools are grouped and server rules are collapsed until requested', async t => {

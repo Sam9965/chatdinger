@@ -225,7 +225,7 @@
 
   // Application-level limit, not a claim about the OS clipboard capacity.
   const CLIPBOARD_LIMIT = 48 * 1024;
-  const DEFAULT_DIAGNOSTIC_PROJECT = 'Sam9965/chatdinger';
+  const DEFAULT_DIAGNOSTIC_PROJECT = 'rumblelab/chatdinger';
   const DIAGNOSTIC_PROJECT_KEY = 'diagnosticProject';
   const MAX_PROJECT_LENGTH = 120;
   const AGENT_INSTRUCTION = 'Follow the project maintenance guide if available. Analyze the diagnostic results below, identify the likely cause and recommend a fix. Begin diagnosis.';

@@ -201,13 +201,12 @@ saveDiagnosticProjectButton.addEventListener('click', async () => {
 async function loadSettings() {
   const { chatAlertSettings, diagnosticsEnabled, customSelectors, localMainButtonSelectors, diagnosticProject, uiLanguage } =
     await chrome.storage.local.get(['chatAlertSettings', 'diagnosticsEnabled', 'customSelectors', 'localMainButtonSelectors', ChatDingerDiagnostics.DIAGNOSTIC_PROJECT_KEY, ChatDingerI18n.LANGUAGE_KEY]);
+  currentSettings = normalizeSettings(chatAlertSettings);
   applyLanguage(uiLanguage);
   renderDiagnosticProject(diagnosticProject);
   renderServerSelectors(customSelectors);
   renderLocalSelectors(localMainButtonSelectors);
   elements.diagnosticsToggle.checked = diagnosticsEnabled === true;
-  currentSettings = normalizeSettings(chatAlertSettings);
-  updateSettingsUI();
 }
 
 function applyLanguage(value) {
@@ -218,6 +217,8 @@ function applyLanguage(value) {
     ? 'Hide server rules' : 'View server rules');
   elements.viewMilestones.textContent = t(elements.viewMilestones.getAttribute('aria-expanded') === 'true'
     ? 'Show less' : 'View all');
+  elements.testSound.textContent = t(soundTestInFlight ? 'Playing…' : 'Test');
+  selectorPanel.feedback.textContent = '';
 }
 
 languageSelect.addEventListener('change', async () => {
@@ -226,9 +227,11 @@ languageSelect.addEventListener('change', async () => {
   languageSelect.disabled = true;
   try {
     await chrome.storage.local.set({ [ChatDingerI18n.LANGUAGE_KEY]: next });
-    applyLanguage(next);
-    if (lastRenderedStats) renderDashboard(lastRenderedStats);
-    await Promise.all([loadDiagnosis(), refreshHealth()]);
+    if (locale.language !== next) {
+      applyLanguage(next);
+      if (lastRenderedStats) renderDashboard(lastRenderedStats);
+      await Promise.all([loadDiagnosis(), refreshHealth()]);
+    }
     showStatus('Language saved.');
   } catch {
     languageSelect.value = previous;
@@ -736,7 +739,6 @@ elements.soundSelect.addEventListener('change', async event => {
 async function testSound(tabId) {
   if (soundTestInFlight) return;
   soundTestInFlight = true;
-  const label = elements.testSound.textContent;
   elements.testSound.disabled = true;
   elements.testSound.textContent = t('Playing…');
   let failed = null;
@@ -768,7 +770,7 @@ async function testSound(tabId) {
     await refreshHealth();
     soundTestInFlight = false;
     elements.testSound.disabled = false;
-    elements.testSound.textContent = label;
+    elements.testSound.textContent = t('Test');
   }
 }
 
@@ -836,6 +838,12 @@ elements.confirmDelete.addEventListener('click', async () => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.uiLanguage && ChatDingerI18n.normalizeLanguage(changes.uiLanguage.newValue) !== locale.language) {
+    applyLanguage(changes.uiLanguage.newValue);
+    if (lastRenderedStats) renderDashboard(lastRenderedStats);
+    void loadDiagnosis();
+    void refreshHealth();
+  }
   if (area === 'local' && changes.diagnosticProject) renderDiagnosticProject(changes.diagnosticProject.newValue);
   if (area === 'local' && changes.customSelectors) renderServerSelectors(changes.customSelectors.newValue);
   if (area === 'local' && changes.localMainButtonSelectors && changes.localMainButtonSelectors.newValue === undefined) {

@@ -145,7 +145,7 @@ test('AI prompt is included with default or configured project and survives comp
   const { withAgentPrompt, normalizeDiagnosticProject, prepareClipboardReport, utf8Bytes, CLIPBOARD_LIMIT } = require('../diagnostics.js');
   const raw = { format: 3, samples: [{ ms: 1, payload: '中'.repeat(22000) }] };
   const full = withAgentPrompt(raw);
-  assert.equal(full.project, 'Sam9965/chatdinger');
+  assert.equal(full.project, 'rumblelab/chatdinger');
   assert.match(full.instruction, /Analyze the diagnostic results below.*Begin diagnosis\./);
   assert.deepEqual(Object.keys(full).slice(0, 2), ['project','instruction']);
   assert.equal(normalizeDiagnosticProject('   '), full.project);

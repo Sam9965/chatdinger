@@ -234,6 +234,7 @@ function makeHarness(options = {}) {
   });
 
   vm.runInContext(sharedSource, context, { filename: 'shared.js' });
+  vm.runInContext(readFileSync('i18n.js', 'utf8'), context, { filename: 'i18n.js' });
   vm.runInContext(backgroundSource, context, { filename: 'background.js' });
 
   async function dispatch(message, sender) {
@@ -987,4 +988,17 @@ test('a new health code still requires the fixed allowlist', async () => {
   assert.equal(result.success, false);
   assert.equal(state.storage.lastDetectionFailure, undefined);
   assert.equal(state.fetchCalls.length, 0);
+});
+
+test('desktop notification honors Chinese UI language without changing playback', async () => {
+  const { dispatch, state } = makeHarness({
+    contextMode: 'modern-present', captureTimeouts: true,
+    storage: { uiLanguage: 'zh-CN', chatAlertSettings: {
+      enabled: true, volume: 0.7, selectedSound: 'ding.mp3',
+      notifyOnActiveTab: true, showSystemNotification: true
+    } }
+  });
+  const result = await dispatch({ action: 'playNotificationSound' }, contentSender(42));
+  assert.equal(result.audioStarted, true);
+  assert.equal(state.notificationCreates[0].settings.message, '你的 ChatGPT 回答已完成。');
 });

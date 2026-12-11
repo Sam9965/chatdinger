@@ -79,36 +79,36 @@
           <summary class="eyebrow" data-i18n="Advanced: DOM selectors">Advanced: DOM selectors</summary>
           <label for="local-selectors" data-i18n="Local additions (one CSS selector per line)">Local additions (one CSS selector per line)</label>
           <p class="setting-note" data-i18n="Combined with server and built-in rules. Server refresh cannot overwrite your additions. Save an empty list to clear only local rules.">Combined with server and built-in rules. Server refresh cannot overwrite your additions. Save an empty list to clear only local rules.</p>
-          <textarea id="local-selectors" rows="4" spellcheck="false" placeholder='button[data-example="stop"]'></textarea>
+          <textarea id="local-selectors" rows="4" spellcheck="false" placeholder='button[aria-label="Stop"]'></textarea>
           <button id="save-local-selectors" class="secondary-button" type="button" data-i18n="Save local selectors">Save local selectors</button>
           <button id="view-server-selectors" class="text-button" type="button" aria-expanded="false" aria-controls="server-selectors" data-i18n="View server rules">View server rules</button>
           <textarea id="server-selectors" class="hidden" rows="4" readonly spellcheck="false" aria-label="Server rules (read-only)" data-i18n-aria-label="Server rules (read-only)"></textarea>
           <p id="selector-feedback" class="setting-note" role="status" aria-live="polite"></p>
           <div class="diagnose-panel" aria-label="Guided diagnosis" data-i18n-aria-label="Guided diagnosis">
-      <div class="diagnose-row">
-        <button id="diagnose-primary" class="secondary-button" type="button" disabled data-i18n="Start diagnosis">Start diagnosis</button>
-        <button id="diagnose-discard" class="text-button hidden" type="button" data-i18n="Discard">Discard</button>
-        <button id="diagnose-return" class="text-button hidden" type="button" data-i18n="Open test chat">Open test chat</button>
-      </div>
-      <p id="diagnose-guide" class="setting-note" role="status" aria-live="polite" data-i18n="Record one reply if alerts do not work.">Record one reply if alerts do not work.</p>
-      <div id="diagnose-observation" class="diagnose-row hidden">
-        <label for="diagnose-heard" data-i18n="Did you hear a ding?">Did you hear a ding?</label>
-        <select id="diagnose-heard" class="dropdown">
-          <option value="unsure" data-i18n="Not sure">Not sure</option>
-          <option value="heard" data-i18n="Yes">Yes</option>
-          <option value="not_heard" data-i18n="No">No</option>
-        </select>
-      </div>
-      <div class="diagnose-row">
-        <button id="diagnose-download" class="text-button hidden" type="button" data-i18n="Save full JSON">Save full JSON</button>
-        <button id="diagnose-restart" class="text-button hidden" type="button" data-i18n="Start a new diagnosis">Start a new diagnosis</button>
-      </div>
-      <textarea id="diagnose-report" class="hidden" rows="4" readonly aria-label="Guided diagnostic report" data-i18n-aria-label="Guided diagnostic report"></textarea>
-    </div>
+            <div class="diagnose-row">
+              <button id="diagnose-primary" class="secondary-button" type="button" disabled data-i18n="Start diagnosis">Start diagnosis</button>
+              <button id="diagnose-discard" class="text-button hidden" type="button" data-i18n="Discard">Discard</button>
+              <button id="diagnose-return" class="text-button hidden" type="button" data-i18n="Open test chat">Open test chat</button>
+            </div>
+            <p id="diagnose-guide" class="setting-note" role="status" aria-live="polite" data-i18n="Record one reply if alerts do not work.">Record one reply if alerts do not work.</p>
+            <div id="diagnose-observation" class="diagnose-row hidden">
+              <label for="diagnose-heard" data-i18n="Did you hear a ding?">Did you hear a ding?</label>
+              <select id="diagnose-heard" class="dropdown">
+                <option value="unsure" data-i18n="Not sure">Not sure</option>
+                <option value="heard" data-i18n="Yes">Yes</option>
+                <option value="not_heard" data-i18n="No">No</option>
+              </select>
+            </div>
+            <div class="diagnose-row">
+              <button id="diagnose-download" class="text-button hidden" type="button" data-i18n="Save full JSON">Save full JSON</button>
+              <button id="diagnose-restart" class="text-button hidden" type="button" data-i18n="Start a new diagnosis">Start a new diagnosis</button>
+            </div>
+            <textarea id="diagnose-report" class="hidden" rows="4" readonly aria-label="Guided diagnostic report" data-i18n-aria-label="Guided diagnostic report"></textarea>
+          </div>
           <div class="diagnostic-project-setting">
             <label for="diagnostic-project" data-i18n="Project name for AI diagnosis">Project name for AI diagnosis</label>
             <div class="diagnose-row">
-              <input id="diagnostic-project" type="text" maxlength="120" spellcheck="false" autocomplete="off" placeholder="Sam9965/chatdinger">
+              <input id="diagnostic-project" type="text" maxlength="120" spellcheck="false" autocomplete="off" placeholder="rumblelab/chatdinger">
               <button id="save-diagnostic-project" class="secondary-button" type="button" data-i18n="Save">Save</button>
             </div>
             <p class="setting-note" data-i18n="Included with the English diagnosis instruction in copied and saved reports. Leave blank and save to restore the default.">Included with the English diagnosis instruction in copied and saved reports. Leave blank and save to restore the default.</p>
