@@ -26,7 +26,7 @@ Fork 基于 upstream GitHub 2.0.31（f32857ae），2.0.33 是本 Fork 版本号�
 
 ## 已知 2026-12-10 中文界面案例
 
-停止按钮只有 aria-label="停止"、size-token-button-composer、bg-neutral-solid 等属性，无旧 id/data-testid；旧选择器在生成期间匹配 0。shared.js 已识别 stop-label。面板追加 `button[aria-label="停止"]` 实际验证能识别开始/结束并响铃；本 Fork 内置该规则。
+停止按钮只有 aria-label="停止"、size-token-button-composer、bg-neutral-solid 等属性，无旧 id/data-testid；旧选择器在生成期间匹配 0。shared.js 已识别 stop-label。面板追加 `button[aria-label="停止"]` 实际验证能识别开始/结束并响铃；本 Fork 内置更窄的 `button.size-token-button-composer[aria-label="停止"]`，避免把无关的中文停止控件当作生成。面板可以追加更宽的规则，但必须验证误报。
 另一次长响应在约 255 秒后控件消失，发生三次 controls_missing，约 603 秒后响铃；无法仅凭日志判定是远程覆盖还是 DOM 切换。不要声称已解决该问题；用三阶段/多阶段采样验证。
 注意旧版的 selectorRevision 回到原值可能是服务器覆盖的线索，不能仅凭它证明覆盖发生时间。
 

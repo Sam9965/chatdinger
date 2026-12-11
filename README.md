@@ -1,3 +1,11 @@
+## Fork: persistent selector supplements
+
+This fork adds an Advanced: DOM selectors panel under Settings. Enter one CSS selector per line and save; server updates continue independently. Clear the local field and save to remove only local additions. The built-in rules also recognize the reported Chinese Stop composer control.
+
+To try the fork: download or clone the chosen branch, open `chrome://extensions/`, enable Developer mode, disable the original extension, and Load unpacked from the directory containing `manifest.json`. This is a separate installation; settings and stats may not transfer. Before merging or packaging changes, run `npm ci` and `npm run check`. See [Agent maintenance guide](maintenance/README.md) for diagnosis, scripts, and real Chrome checks.
+
+---
+
 # Chat Dinger 🔔
 
 Chat Dinger gives you a sound alert when ChatGPT finishes a response or image. Switch tabs and return when your result is ready.

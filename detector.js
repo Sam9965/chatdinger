@@ -8,7 +8,7 @@
   const EDITORS = '#prompt-textarea, textarea[name="prompt-textarea"], #mobile-composer-prompt, [data-mobile-composer-prompt], [data-composer-markdown][contenteditable="true"], main textarea, main [contenteditable="true"][role="textbox"]';
   const BUTTONS = [
     '[data-composer-footer-responsive] button[aria-label="Stop"]',
-    'button[aria-label="停止"]',
+    'button.size-token-button-composer[aria-label="停止"]',
     '[data-composer-footer-responsive] button.bg-composer-primary',
     'button[data-composer-submit]', 'button[data-stop-generating]', '#composer-submit-button',
     'button[data-testid$="stop-button"]', 'button[data-testid$="send-button"]',

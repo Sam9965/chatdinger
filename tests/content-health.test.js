@@ -371,3 +371,44 @@ test('local rules survive server storage updates and successful automatic recove
   h.storageListener({ localMainButtonSelectors: { newValue: [] } }, 'local');
   assert.equal(h.send({ action: 'getDiagnostics' }).selectorSources.localCount, 0);
 });
+
+test('unrelated Chinese Stop control does not start a response', async t => {
+  const h = await harness(t);
+  const stop = h.window.document.createElement('button');
+  stop.setAttribute('aria-label', '停止');
+  h.window.document.querySelector('main').appendChild(stop);
+  await h.advance(2000);
+  assert.equal(h.status().isGenerating, false);
+  stop.remove();
+  await h.advance(2000);
+  assert.equal(h.messages.filter(m => m.action === 'playNotificationSound').length, 0);
+});
+
+test('server and local rules both work, and clearing local leaves server rules intact', async t => {
+  const remote = JSON.parse(readFileSync('selectors.json', 'utf8'));
+  remote.mainButtonSelectors = ['button[data-server-stop]'];
+  const h = await harness(t, [], { stored: {
+    customSelectors: remote, localMainButtonSelectors: ['button[data-local-stop]']
+  } });
+  const doc = h.window.document;
+  const old = doc.querySelector('.bg-composer-primary');
+  const stop = doc.createElement('button');
+  stop.setAttribute('aria-label', 'Stop');
+  for (const attribute of ['data-local-stop', 'data-server-stop']) {
+    old.remove();
+    stop.setAttribute(attribute, '');
+    doc.querySelector('main').appendChild(stop);
+    await h.advance(2000);
+    assert.equal(h.status().isGenerating, true);
+    stop.remove();
+    stop.removeAttribute(attribute);
+    doc.querySelector('[data-composer-footer-responsive]').appendChild(old);
+    await h.advance(2000);
+    if (attribute === 'data-local-stop') {
+      h.storageListener({ localMainButtonSelectors: { newValue: [] } }, 'local');
+    }
+  }
+  assert.equal(h.messages.filter(m => m.action === 'playNotificationSound').length, 2);
+  assert.equal(h.send({ action: 'getDiagnostics' }).selectorSources.localCount, 0);
+  assert.equal(h.send({ action: 'getDiagnostics' }).selectorSources.serverCount, 1);
+});
