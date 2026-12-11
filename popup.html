@@ -115,6 +115,14 @@
 
         <div class="settings-group diagnostics-group">
           <h2 class="eyebrow">Diagnostics</h2>
+          <div class="diagnostic-project-setting">
+            <label for="diagnostic-project">Project name for AI diagnosis</label>
+            <div class="diagnose-row">
+              <input id="diagnostic-project" type="text" maxlength="120" spellcheck="false" autocomplete="off" placeholder="Sam9965/chatdinger">
+              <button id="save-diagnostic-project" class="secondary-button" type="button">Save</button>
+            </div>
+            <p class="setting-note">Included with the English diagnosis instruction in copied and saved reports. Leave blank and save to restore the default.</p>
+          </div>
           <div class="setting-row"><label for="diagnostics-toggle">Send error reports</label><input class="checkbox" id="diagnostics-toggle" type="checkbox"></div>
           <p class="setting-note">Optional. Sends error codes and versions to help find failures. If you uninstall, the latest code, version, and time also reach the uninstall page. No chat text is sent.</p>
           <button id="copy-diagnostics" class="secondary-button" type="button">Copy diagnostics</button>

@@ -155,9 +155,41 @@ selectorPanel.save.addEventListener('click', async () => {
   }
 });
 
+const diagnosticProjectInput = document.getElementById('diagnostic-project');
+const saveDiagnosticProjectButton = document.getElementById('save-diagnostic-project');
+
+function renderDiagnosticProject(value) {
+  diagnosticProjectInput.value = ChatDingerDiagnostics.normalizeDiagnosticProject(value);
+}
+
+async function diagnosticProjectForExport() {
+  const { DIAGNOSTIC_PROJECT_KEY, normalizeDiagnosticProject, DEFAULT_DIAGNOSTIC_PROJECT } = ChatDingerDiagnostics;
+  try {
+    const stored = await chrome.storage.local.get(DIAGNOSTIC_PROJECT_KEY);
+    return normalizeDiagnosticProject(stored[DIAGNOSTIC_PROJECT_KEY]);
+  } catch {
+    return DEFAULT_DIAGNOSTIC_PROJECT;
+  }
+}
+
+saveDiagnosticProjectButton.addEventListener('click', async () => {
+  saveDiagnosticProjectButton.disabled = true;
+  try {
+    const project = ChatDingerDiagnostics.normalizeDiagnosticProject(diagnosticProjectInput.value);
+    await chrome.storage.local.set({ [ChatDingerDiagnostics.DIAGNOSTIC_PROJECT_KEY]: project });
+    renderDiagnosticProject(project);
+    showStatus('Diagnostic project saved.');
+  } catch {
+    showStatus('Could not save diagnostic project.', 'error');
+  } finally {
+    saveDiagnosticProjectButton.disabled = false;
+  }
+});
+
 async function loadSettings() {
-  const { chatAlertSettings, diagnosticsEnabled, customSelectors, localMainButtonSelectors } =
-    await chrome.storage.local.get(['chatAlertSettings', 'diagnosticsEnabled', 'customSelectors', 'localMainButtonSelectors']);
+  const { chatAlertSettings, diagnosticsEnabled, customSelectors, localMainButtonSelectors, diagnosticProject } =
+    await chrome.storage.local.get(['chatAlertSettings', 'diagnosticsEnabled', 'customSelectors', 'localMainButtonSelectors', ChatDingerDiagnostics.DIAGNOSTIC_PROJECT_KEY]);
+  renderDiagnosticProject(diagnosticProject);
   renderServerSelectors(customSelectors);
   renderLocalSelectors(localMainButtonSelectors);
   elements.diagnosticsToggle.checked = diagnosticsEnabled === true;
@@ -552,7 +584,8 @@ async function runDiagnosis(action, exportMode = 'copy') {
         diagnosis.guide.textContent = 'No recording found. Start diagnosis and reproduce the problem in this same chat without refreshing.';
         return;
       }
-      const report = { extensionVersion: chrome.runtime.getManifest().version, ...response.report };
+      const report = ChatDingerDiagnostics.withAgentPrompt(
+        { extensionVersion: chrome.runtime.getManifest().version, ...response.report }, await diagnosticProjectForExport());
       if (exportMode === 'download') {
         downloadDiagnosticReport(report);
         diagnosis.guide.textContent = 'Full JSON download requested. Attach the file to your support chat.';
@@ -615,7 +648,7 @@ elements.copyDiagnostics.addEventListener('click', async () => {
     } catch (_error) {
       report.content = { error: 'content_not_connected' };
     }
-    const text = JSON.stringify(report, null, 2);
+    const text = JSON.stringify(ChatDingerDiagnostics.withAgentPrompt(report, await diagnosticProjectForExport()), null, 2);
     try {
       await navigator.clipboard.writeText(text);
       showStatus('Diagnostics copied. Paste the report into your support conversation.', 'success', 10000);
@@ -758,6 +791,7 @@ elements.confirmDelete.addEventListener('click', async () => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.diagnosticProject) renderDiagnosticProject(changes.diagnosticProject.newValue);
   if (area === 'local' && changes.customSelectors) renderServerSelectors(changes.customSelectors.newValue);
   if (area === 'local' && changes.localMainButtonSelectors && changes.localMainButtonSelectors.newValue === undefined) {
     renderLocalSelectors([]);

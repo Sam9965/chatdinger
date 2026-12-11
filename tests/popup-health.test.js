@@ -231,6 +231,8 @@ test('guided popup starts, finishes and exports the user observation', async t =
   h.element('diagnose-primary').click();
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(JSON.parse(copied).heardSound, 'not_heard');
+  assert.equal(JSON.parse(copied).project, 'Sam9965/chatdinger');
+  assert.match(JSON.parse(copied).instruction, /Begin diagnosis/);
   assert.equal(JSON.parse(copied).format, 2);
   assert.equal(h.element('diagnose-primary').textContent, 'Copy report again');
   assert.equal(h.element('diagnose-report').classList.contains('hidden'), false);
@@ -315,5 +317,31 @@ test('Save full JSON exports the original retained report, not the clipboard sum
   assert.equal(clicked, true);
   assert.equal(saved.type, 'application/json');
   assert.deepEqual(JSON.parse(saved.parts[0]).samples, report.samples);
+  assert.equal(JSON.parse(saved.parts[0]).project, 'Sam9965/chatdinger');
+  assert.match(JSON.parse(saved.parts[0]).instruction, /Begin diagnosis/);
   assert.match(h.element('diagnose-guide').textContent, /Full JSON download requested/);
+});
+
+test('diagnostic project setting is saved, used by export, and blank restores default', async t => {
+  const h = await harness(t, { success: true, monitoring: true }, undefined, { phase: 'finished' });
+  assert.equal(h.element('diagnostic-project').value, 'Sam9965/chatdinger');
+  const stored = {};
+  h.window.chrome.storage.local.set = async values => Object.assign(stored, values);
+  h.window.chrome.storage.local.get = async () => ({ ...stored });
+  let copied;
+  Object.defineProperty(h.window.navigator, 'clipboard', { value: { writeText: async value => { copied = value; } } });
+  h.window.chrome.tabs.sendMessage = async () => ({ success: true, session: { phase: 'finished' },
+    report: { format: 3, samples: [] } });
+  h.element('diagnostic-project').value = ' example/fork ';
+  h.element('save-diagnostic-project').click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(stored.diagnosticProject, 'example/fork');
+  h.element('diagnose-primary').click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(JSON.parse(copied).project, 'example/fork');
+  h.element('diagnostic-project').value = '';
+  h.element('save-diagnostic-project').click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(stored.diagnosticProject, 'Sam9965/chatdinger');
+  assert.equal(h.element('diagnostic-project').value, 'Sam9965/chatdinger');
 });

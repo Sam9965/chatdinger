@@ -2,7 +2,7 @@
 
 ## 架构与约束
 
-Fork 基于 upstream GitHub 2.0.31（f32857ae），2.0.35 是本 Fork 版本号，不代表合入商店 2.0.32 未公开的改动。
+Fork 基于 upstream GitHub 2.0.31（f32857ae），2.0.36 是本 Fork 版本号，不代表合入商店 2.0.32 未公开的改动。
 `background.js` 每小时/失败恢复时刷新官方 https://chatdinger.com/selectors.json，写入 `customSelectors`。
 面板保存 `localMainButtonSelectors`，一行一条 CSS selector，最多 12 条，每条最多 240 字符；非法 CSS 不保存；空列表只清本地。
 `content.js` 合并本地、远程、内置规则，去重并传给 `detector.js`；自动恢复不得用原始远程结果覆盖合并结果；已有标签页通过 storage.onChanged 生效。全局 Reset 会清除本地规则。
@@ -36,6 +36,9 @@ Agent 优先分析单份报告：开始/中途/结束的样本、配置指纹是
 分析历史的“255 秒控件消失、最后仍响铃”时：先找 controls_gap，检查事件 globalControls/scopedControls 和 before/after 的 dom.matches、候选控件及 selectorRevision；再检查 selector_refresh_start/result、selector_update 与 controls_restored 的先后顺序；最后检查 response_end、sound started、用户 heardSound。如果控件先丢失、之后才刷新配置，不能反推刷新是最初原因。若配置指纹不变但候选按钮/匹配数改变，更支持 DOM 或作用域变化；若候选控件仍在且匹配但状态无法识别，检查 shared.js。证据不足时明确标注，不要直接修复。
 
 ### 报告大小及交付
+
+- 导出的 JSON 顶层先放 `project`（默认 `Sam9965/chatdinger`，Settings → Diagnostics → Project name for AI diagnosis 可修改，保存空值恢复默认）和固定英文 `instruction`（要求参照项目维护指南分析诊断结果并给出可能原因与修复建议）。直接粘贴报告或附上完整文件即可，无需再手写提示词。原 format 3 数据字段保持不变；旧 Copy diagnostics 快照也附上这两个字段。
+- 项目名仅保存在本地 `diagnosticProject`，不用于远程请求；限制 120 字符、单行。完整、压缩及最小摘要均保留项目名和指令，且计入复制字节预算。
 
 - Finish & copy report 优先复制完整报告；超过 48 KiB（49152 UTF-8 字节，产品自行设定的保守预算，不是操作系统或聊天平台的固定剪贴板上限）时自动生成合法 JSON 摘要。
 - 摘要优先保留 checkpoint、关键 trace（开始/结束、重试、声音、配置变更）、异常前后 DOM 和引用的 selectorSets，再补充普通样本。export.mode=compact；export.omittedSamples / omittedEvents / omittedCheckpoints / omittedCheckpointFrames 是复制阶段的额外省略数量，与采样阶段 dropped* 区分。summaryOnly 标识只保留状态摘要的帧；selectorSets 可能包含 null 占位以保留原始索引；不允许截断 JSON 字符串或把省略的字段当成 false。

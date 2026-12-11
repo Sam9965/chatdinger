@@ -225,6 +225,22 @@
 
   // Application-level limit, not a claim about the OS clipboard capacity.
   const CLIPBOARD_LIMIT = 48 * 1024;
+  const DEFAULT_DIAGNOSTIC_PROJECT = 'Sam9965/chatdinger';
+  const DIAGNOSTIC_PROJECT_KEY = 'diagnosticProject';
+  const MAX_PROJECT_LENGTH = 120;
+  const AGENT_INSTRUCTION = 'Follow the project maintenance guide if available. Analyze the diagnostic results below, identify the likely cause and recommend a fix. Begin diagnosis.';
+
+  function normalizeDiagnosticProject(value) {
+    if (typeof value !== 'string') return DEFAULT_DIAGNOSTIC_PROJECT;
+    const project = value.trim();
+    return project && project.length <= MAX_PROJECT_LENGTH && !/[\x00-\x1f\x7f]/.test(project)
+      ? project : DEFAULT_DIAGNOSTIC_PROJECT;
+  }
+
+  function withAgentPrompt(report, project) {
+    const { project: ignoredProject, instruction: ignoredInstruction, ...results } = report;
+    return { project: normalizeDiagnosticProject(project), instruction: AGENT_INSTRUCTION, ...results };
+  }
   function utf8Bytes(text) {
     let count = 0;
     for (const char of text) {
@@ -252,6 +268,7 @@
     const { samples = [], timeline = [], checkpoints = [], selectorSets = [], finalEvidence } = report;
     const frameCount = checkpoints.reduce((count, point) => count + Number(!!point.before) + Number(!!point.after), 0);
     const compact = {
+      project: report.project, instruction: report.instruction,
       format: report.format, extensionVersion: report.extensionVersion, phase: report.phase,
       startedAt: report.startedAt, endedAt: report.endedAt, reason: report.reason, heardSound: report.heardSound,
       droppedSamples: report.droppedSamples, droppedEvents: report.droppedEvents, droppedCheckpoints: report.droppedCheckpoints,
@@ -348,7 +365,8 @@
     const text = JSON.stringify(compact);
     if (utf8Bytes(text) > limit) {
       // Defensive fallback for unusually small budgets or malformed metadata.
-      const minimal = JSON.stringify({ format: report.format, extensionVersion: report.extensionVersion,
+      const minimal = JSON.stringify({ project: report.project, instruction: report.instruction,
+        format: report.format, extensionVersion: report.extensionVersion,
         export: { mode: 'summary_only', fullBytes, limitBytes: limit, omittedSamples: samples.length,
           omittedEvents: timeline.length, omittedCheckpoints: checkpoints.length, omittedCheckpointFrames: frameCount },
         heardSound: report.heardSound, reason: report.reason });
@@ -359,5 +377,6 @@
   }
 
   return Object.freeze({ createSession, captureControls, prepareClipboardReport, utf8Bytes,
+    withAgentPrompt, normalizeDiagnosticProject, DEFAULT_DIAGNOSTIC_PROJECT, DIAGNOSTIC_PROJECT_KEY,
     CLIPBOARD_LIMIT, MAX_MS, MAX_SAMPLES, MAX_EVENTS, MAX_CHECKPOINTS });
 });

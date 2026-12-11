@@ -140,3 +140,28 @@ test('clipboard compaction preserves exception evidence and valid UTF-8 JSON wit
   assert.deepEqual(JSON.parse(prepareClipboardReport(small).text), small);
   assert.equal(prepareClipboardReport(small).compact, false);
 });
+
+test('AI prompt is included with default or configured project and survives compaction', () => {
+  const { withAgentPrompt, normalizeDiagnosticProject, prepareClipboardReport, utf8Bytes, CLIPBOARD_LIMIT } = require('../diagnostics.js');
+  const raw = { format: 3, samples: [{ ms: 1, payload: '中'.repeat(22000) }] };
+  const full = withAgentPrompt(raw);
+  assert.equal(full.project, 'Sam9965/chatdinger');
+  assert.match(full.instruction, /Analyze the diagnostic results below.*Begin diagnosis\./);
+  assert.deepEqual(Object.keys(full).slice(0, 2), ['project','instruction']);
+  assert.equal(normalizeDiagnosticProject('   '), full.project);
+  assert.equal(normalizeDiagnosticProject('x'.repeat(121)), full.project);
+  assert.equal(normalizeDiagnosticProject('a\nb'), full.project);
+  const configured = withAgentPrompt(raw, '  example/fork  ');
+  assert.equal(configured.project, 'example/fork');
+  assert.equal(raw.project, undefined);
+  for (const limit of [CLIPBOARD_LIMIT, 1024]) {
+    const result = prepareClipboardReport(configured, limit);
+    const parsed = JSON.parse(result.text);
+    assert.equal(result.compact, true);
+    assert.ok(utf8Bytes(result.text) <= limit);
+    assert.equal(parsed.project, configured.project);
+    assert.equal(parsed.instruction, configured.instruction);
+  }
+  const short = withAgentPrompt({ format: 1, content: {} }, 'example/fork');
+  assert.deepEqual(JSON.parse(prepareClipboardReport(short).text), short);
+});
