@@ -374,6 +374,8 @@ test('local rules survive server storage updates and successful automatic recove
 
 test('unrelated Chinese Stop control does not start a response', async t => {
   const h = await harness(t);
+  // Force the global fallback, where a broad Stop selector could false-trigger.
+  h.window.document.querySelector('.bg-composer-primary').remove();
   const stop = h.window.document.createElement('button');
   stop.setAttribute('aria-label', '停止');
   h.window.document.querySelector('main').appendChild(stop);
