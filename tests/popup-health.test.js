@@ -296,3 +296,24 @@ test('guided popup copies compact JSON for an oversized report and offers full d
   assert.equal(h.element('diagnose-download').classList.contains('hidden'), false);
   assert.match(h.element('diagnose-guide').textContent, /Save full JSON/);
 });
+
+test('Save full JSON exports the original retained report, not the clipboard summary', async t => {
+  const h = await harness(t, { success: true, monitoring: true }, undefined, { phase: 'finished' });
+  const report = { format: 3, phase: 'finished',
+    samples: [{ ms: 1, payload: '中'.repeat(22000) }],
+    checkpoints: [{ kind: 'controls_gap', event: { ms: 1 } }] };
+  let saved, clicked = false;
+  h.window.chrome.tabs.sendMessage = async () => ({ success: true, session: { phase: 'finished' }, report });
+  h.window.Blob = class { constructor(parts, options) { saved = { parts, type: options.type }; } };
+  h.window.URL.createObjectURL = () => 'blob:diagnostic';
+  h.window.URL.revokeObjectURL = () => {};
+  h.window.HTMLAnchorElement.prototype.click = function () {
+    clicked = this.download === 'chat-dinger-diagnosis.json' && this.href === 'blob:diagnostic';
+  };
+  h.element('diagnose-download').click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(clicked, true);
+  assert.equal(saved.type, 'application/json');
+  assert.deepEqual(JSON.parse(saved.parts[0]).samples, report.samples);
+  assert.match(h.element('diagnose-guide').textContent, /Full JSON download requested/);
+});
