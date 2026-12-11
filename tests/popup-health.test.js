@@ -4,17 +4,21 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { JSDOM } = require('jsdom');
 
-async function harness(t, initial, soundResult = { success: true, audioStarted: true }, initialSession = { phase: 'idle' }) {
+async function harness(t, initial, soundResult = { success: true, audioStarted: true }, initialSession = { phase: 'idle' }, { activeTab = { id: 1, url: 'https://chatgpt.com/' }, recordingTabId } = {}) {
   const dom = new JSDOM(readFileSync('popup.html', 'utf8'), { url: 'https://extension.test/', runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const { window } = dom;
   let status = initial;
-  const messages = [], tabs = [];
+  const messages = [], tabs = [], targets = [];
+  const sessionStore = recordingTabId === undefined ? {} : { guidedDiagnosticTabId: recordingTabId };
   window.chrome = {
     runtime: { getManifest: () => ({ version: '2.0.22' }), sendMessage: async message => message.action === 'testSound' ? soundResult : { success: true } },
-    storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener() {} } },
-    tabs: { query: async () => [{ id: 1, url: 'https://chatgpt.com/' }],
+    storage: { local: { get: async () => ({}), set: async () => {} },
+      session: { get: async () => ({ ...sessionStore }), set: async values => Object.assign(sessionStore, values),
+        remove: async key => { delete sessionStore[key]; } }, onChanged: { addListener() {} } },
+    tabs: { query: async () => [activeTab],
       sendMessage: async (_id, message) => {
+        targets.push({ tabId: _id, action: message.action });
         messages.push(message);
         if (message.action === 'diagnosticSessionStatus') return { success: true, session: initialSession };
         if (message.action === 'setAudioHealth') {
@@ -28,7 +32,7 @@ async function harness(t, initial, soundResult = { success: true, audioStarted: 
   window.eval(readFileSync('metrics.js', 'utf8'));
   window.eval(readFileSync('popup.js', 'utf8'));
   await new Promise(resolve => setTimeout(resolve, 10));
-  return { window, messages, tabs, element: id => window.document.getElementById(id), setStatus: value => { status = value; } };
+  return { window, messages, tabs, targets, sessionStore, element: id => window.document.getElementById(id), setStatus: value => { status = value; } };
 }
 
 test('missing controls show automatic retry without internal DOM terms', async t => {
@@ -247,4 +251,30 @@ test('reopened popup restores recording state and offers a clipboard fallback', 
   assert.equal(output.classList.contains('hidden'), false);
   assert.equal(output.selectionEnd, output.value.length);
   assert.match(h.element('diagnose-guide').textContent, /manually/);
+});
+
+test('diagnostic popup uses the original recording tab even on another site', async t => {
+  const h = await harness(t, { success: true, monitoring: true }, undefined, { phase: 'recording' },
+    { activeTab: { id: 9, url: 'https://example.test/' }, recordingTabId: 7 });
+  assert.equal(h.targets.find(x => x.action === 'diagnosticSessionStatus').tabId, 7);
+  assert.equal(h.element('diagnose-primary').textContent, 'Finish & copy report');
+  assert.equal(h.element('diagnose-return').classList.contains('hidden'), false);
+  let target;
+  h.window.chrome.tabs.sendMessage = async (id, message) => {
+    target = id;
+    assert.equal(message.action, 'finishDiagnosticSession');
+    return { success: true, session: { phase: 'finished' }, report: { format: 2, samples: [] } };
+  };
+  h.element('diagnose-primary').click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(target, 7);
+  assert.equal(h.sessionStore.guidedDiagnosticTabId, 7);
+});
+
+test('a stale diagnostic tab pointer is cleared if the page no longer has a session', async t => {
+  const h = await harness(t, { success: true, monitoring: true }, undefined, { phase: 'idle' },
+    { recordingTabId: 7 });
+  assert.equal(h.sessionStore.guidedDiagnosticTabId, undefined);
+  assert.equal(h.element('diagnose-primary').textContent, 'Start diagnosis');
+  assert.match(h.element('diagnose-guide').textContent, /Previous recording/);
 });

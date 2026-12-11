@@ -10,13 +10,13 @@ Fork 基于 upstream GitHub 2.0.31（f32857ae），2.0.34 是本 Fork 版本号�
 
 ## Plan A：用户向导（默认，先证据后修复）
 
-用户只需要打开**有问题的 GPT 标签页** → 点击扩展首页的 **Start diagnosis** → 关闭弹窗、在同一个标签页正常发送一条能复现故障的消息 → 等网页自然完成 → 再打开扩展，选择是否听到声音（可选）→ **Finish & copy report** → 将报告粘贴给 Agent。不需要 F12、不需要 tab ID、不需要手动抓 DOM。可在新建或已有对话中测试；后台响铃问题可正常切换标签页，但回到原标签页结束录制。不要中途刷新、关闭测试标签或主动 Retry connection；自动恢复保留原行为。若需要重复导出，点击 Copy report again；Discard 清除本轮报告；Start a new diagnosis 开新轮次。
+用户只需要打开**有问题的 GPT 标签页** → 点击扩展首页的 **Start diagnosis** → 关闭弹窗、在同一个标签页正常发送一条能复现故障的消息 → 等网页自然完成 → 再打开扩展，选择是否听到声音（可选）→ **Finish & copy report** → 将报告粘贴给 Agent。不需要 F12、不需要 tab ID、不需要手动抓 DOM。可在新建或已有对话中测试；后台响铃问题可正常切换标签页。扩展以临时 session storage 记住测试标签页，其他标签页打开弹窗也可结束并复制原录制，或点击 Open test chat 返回。不要中途刷新、关闭测试标签或主动 Retry connection；自动恢复保留原行为。若需要重复导出，点击 Copy report again；Discard 清除本轮报告；Start a new diagnosis 开新轮次。
 
 诊断是按标签页、仅用户主动开启的内存会话，关闭弹窗不停止；无录制时不安装诊断观察器或定时器。45 分钟自动结束，保留首 8 个及最近的变化采样（总计最多 48，记录丢弃数），每秒兜底采样，DOM 变化节流补采样；后台定时器可能被浏览器限频，不能保证捕获极短变化。结束后保留报告供重新复制，页面刷新/关闭则丢失。录制不主动请求服务器、不发送报告、不修改选择器、不改变通知状态机；现有自动恢复/可选错误报告仍按原设置运行。
 
-报告 format 2 包含本地/服务器/内置 selector 列表与每阶段匹配数、候选控件的有限属性、状态信号、配置指纹、声音事件及用户听感。候选控件独立于已配置 selector 捕获；未知 label/id 做脱敏，占位符不代表实际属性值；不采集聊天文本、输入值、URL、Cookie、Token 或整页 HTML。自定义 selector 是用户提供的配置，分享前检查其中没有私人字符串。报告仅手动复制，不自动上传。
+报告 format 2 包含本地/服务器/内置 selector 列表（selectorSets 去重，每个样本用 selectorSet 索引关联；dom.matches 数组按该配置的顺序排列）与每阶段匹配数、候选控件的有限属性、状态信号、配置指纹、声音事件及用户听感。候选控件独立于已配置 selector 捕获；未知 label/id 做脱敏，占位符不代表实际属性值；不采集聊天文本、输入值、URL、Cookie、Token 或整页 HTML。自定义 selector 是用户提供的配置，分享前检查其中没有私人字符串。报告仅手动复制，不自动上传。
 
-Agent 优先分析单份报告：开始/中途/结束的样本、配置指纹是否变化、`globalControls/scopedControls`、匹配数、`buttonState`、`busy/idle/tracked`、`response_start/response_end`、`sound.events` 与用户听感。不能把不同标签页/不同轮次混当一次，也不能把被截断/未采到的信号视为不存在。若能通过补充面板 selector 修复，则给出精确规则和复验步骤，无需改代码。若没有录到必要证据，再执行 Plan B。
+Agent 优先分析单份报告：开始/中途/结束的样本、配置指纹是否变化、`globalControls/scopedControls`、匹配数、`buttonState`、`busy/idle/tracked`、`response_start/response_end`、`sound.events` 与用户听感。报告的 detector.traceStartedAt 可将 events.ms 对齐到 startedAt；最终声音和检测事件按本轮开始时间过滤。不能把不同标签页/不同轮次混当一次，也不能把被截断/未采到的信号视为不存在。若能通过补充面板 selector 修复，则给出精确规则和复验步骤，无需改代码。若没有录到必要证据，再执行 Plan B。
 
 ## Plan B：开发者手动诊断（仅当 Plan A 无法定位）
 

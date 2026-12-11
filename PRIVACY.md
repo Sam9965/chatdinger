@@ -1,6 +1,6 @@
 # Chat Dinger Privacy Notice
 
-Effective date: September 25, 2026
+Effective date: December 11, 2026 (Fork)
 
 Chat Dinger detects when ChatGPT finishes a response. It then plays the sound that you select.
 
@@ -61,7 +61,7 @@ These events stay in the page memory until the page closes or refreshes.
 The report contains no chat text, chat URLs, or conversation identifiers.
 The button copies the report to your clipboard. It does not send the report to a server.
 
-The Fork's **Start diagnosis** button starts an optional, bounded recording in the current ChatGPT tab. It records selector rules and match counts, limited control attributes (unknown labels and IDs are redacted), detection state changes and sound outcomes. It does not collect chat text, input values, page URLs, conversation IDs, cookies or tokens. Recording ends on request or after 45 minutes; it is held in page memory, lost on refresh or close, and can be discarded. The report is copied only on request, never uploaded by the guided recorder. Review your own custom selectors before sharing because they are user-authored strings. Existing optional error reports remain governed by their separate setting.
+The Fork's **Start diagnosis** button starts an optional, bounded recording in the current ChatGPT tab. It records selector rules and match counts, limited control attributes (unknown labels and IDs are redacted), detection state changes and sound outcomes. It does not collect chat text, input values, page URLs, conversation IDs, cookies or tokens. Recording ends on request or after 45 minutes; it is held in page memory, lost on refresh or close, and can be discarded. The report is copied only on request, never uploaded by the guided recorder. A temporary numeric browser tab ID in extension session storage lets the popup reconnect to the original recording from another tab; no chat URL or conversation ID is stored there. Review your own custom selectors before sharing because they are user-authored strings. Existing optional error reports remain governed by their separate setting.
 
 ## Uninstall page
 

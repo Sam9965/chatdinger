@@ -87,7 +87,7 @@
       if (record?.phase !== 'recording') return;
       lastSampleAt = now();
       let snapshot;
-      try { snapshot = capture(); } catch { snapshot = { error: 'capture_failed' }; }
+      try { snapshot = capture(record.startedAt); } catch { snapshot = { error: 'capture_failed' }; }
       const key = JSON.stringify(snapshot);
       if (!force && key === lastKey) return;
       lastKey = key;
@@ -106,7 +106,21 @@
         record.phase = 'finished';
         record.endedAt = now();
         record.reason = reason;
-        try { record.finalEvidence = finalEvidence(); } catch { record.finalEvidence = { error: 'evidence_unavailable' }; }
+        try { record.finalEvidence = finalEvidence(record.startedAt); } catch { record.finalEvidence = { error: 'evidence_unavailable' }; }
+        // Keep rule definitions once per distinct source configuration. Match
+        // arrays in each sample use the same order as its selectorSet entry.
+        const keys = new Map();
+        record.selectorSets = [];
+        for (const entry of record.samples) {
+          if (!entry.selectors) continue;
+          const key = JSON.stringify(entry.selectors);
+          if (!keys.has(key)) {
+            keys.set(key, record.selectorSets.length);
+            record.selectorSets.push(entry.selectors);
+          }
+          entry.selectorSet = keys.get(key);
+          delete entry.selectors;
+        }
       }
       if (OBSERVATIONS.has(observation)) record.heardSound = observation;
       return record;

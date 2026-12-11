@@ -1,6 +1,6 @@
 ## Fork: guided diagnosis and persistent selector supplements
 
-**Alerts not working?** Open the affected ChatGPT tab, click the extension and **Start diagnosis**, close the popup and send one reply. When the page finishes, reopen the extension in the same tab, optionally mark whether you heard a ding, then click **Finish & copy report** and paste it into your support conversation. No DevTools required. Recording stays in the tab's memory and is lost on refresh/close; nothing is automatically uploaded by the recorder. See [Plan A / Plan B](maintenance/README.md).
+**Alerts not working?** Open the affected ChatGPT tab, click the extension and **Start diagnosis**, close the popup and send one reply. When the page finishes, reopen the extension (even on another tab; it remembers the original test tab), optionally mark whether you heard a ding, then click **Finish & copy report** and paste it into your support conversation. No DevTools required. Recording stays in the tab's memory and is lost on refresh/close; nothing is automatically uploaded by the recorder. See [Plan A / Plan B](maintenance/README.md).
 
 This fork adds an Advanced: DOM selectors panel under Settings. Enter one CSS selector per line and save; server updates continue independently. Clear the local field and save to remove only local additions. The built-in rules also recognize the reported Chinese Stop composer control.
 

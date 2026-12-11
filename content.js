@@ -314,21 +314,26 @@ function setAudioFailure(failed) {
   publishHealth();
 }
 
-function diagnosticEvidence({ scan = false } = {}) {
+function diagnosticEvidence({ scan = false, since = null } = {}) {
   const status = scan ? currentStatus() : {
     ...effectiveHealth(detector?.getStatus()), contentBuild: CONTENT_BUILD,
     selectorRevision: Shared.selectorFingerprint(currentChatGptSelectors), audioFailed
   };
+  const detectorEvidence = detector?.getDiagnostics?.({ scan }) || null;
+  if (since !== null && detectorEvidence && Number.isFinite(detectorEvidence.traceStartedAt)) {
+    detectorEvidence.events = detectorEvidence.events.filter(event => detectorEvidence.traceStartedAt + event.ms >= since);
+  }
   return { success: true, status,
-    detector: detector?.getDiagnostics?.({ scan }) || null,
+    detector: detectorEvidence,
     selectorSources: { localCount: localSelectors.length, serverCount: serverSelectors.length,
       effectiveCount: currentChatGptSelectors.length },
     sound: { enabled: settings.enabled, notifyOnActiveTab: settings.notifyOnActiveTab,
-      volume: settings.volume, failed: audioFailed, events: soundEvents.map(event => ({ ...event })) } };
+      volume: settings.volume, failed: audioFailed, events: soundEvents
+        .filter(event => since === null || event.at >= since).map(event => ({ ...event })) } };
 }
 
-function diagnosticSnapshot() {
-  const evidence = diagnosticEvidence();
+function diagnosticSnapshot(startedAt) {
+  const evidence = diagnosticEvidence({ since: startedAt });
   const sources = { local: [...localSelectors], server: [...serverSelectors], builtIn: [...CHATGPT_BUTTON_SELECTORS] };
   return {
     status: { state: evidence.status.state, code: evidence.status.code, enabled: evidence.status.enabled,
@@ -338,7 +343,7 @@ function diagnosticSnapshot() {
     selectors: sources, dom: globalThis.ChatDingerDiagnostics.captureControls(document, sources,
       globalThis.ChatDingerDetector, Shared.getChatGPTButtonState),
     sound: { enabled: settings.enabled, notifyOnActiveTab: settings.notifyOnActiveTab, volume: settings.volume,
-      lastEvent: soundEvents.at(-1) || null }
+      lastEvent: evidence.sound.events.at(-1) || null }
   };
 }
 
@@ -440,7 +445,7 @@ async function init() {
   detector.start();
   if (globalThis.ChatDingerDiagnostics) {
     diagnosticSession = globalThis.ChatDingerDiagnostics.createSession({
-      window, document, capture: diagnosticSnapshot, finalEvidence: () => diagnosticEvidence()
+      window, document, capture: diagnosticSnapshot, finalEvidence: startedAt => diagnosticEvidence({ since: startedAt })
     });
   }
   window.addEventListener('pagehide', onPageHide);

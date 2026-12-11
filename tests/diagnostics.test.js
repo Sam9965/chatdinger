@@ -17,7 +17,7 @@ function harness() {
     }
   };
   const session = createSession({ window, document: { documentElement: {} },
-    now: () => time, capture: () => ({ value }), finalEvidence: () => ({ done: true }) });
+    now: () => time, capture: () => ({ value, selectors: { local: ['#local'], server: [], builtIn: [] } }), finalEvidence: () => ({ done: true }) });
   return { session, advance(ms, next = value) { time += ms; value = next; tick?.(); },
     active: () => !!tick && !!observer };
 }
@@ -38,6 +38,8 @@ test('record only on demand; deduplicate unchanged frames; preserve first and la
   assert.equal(report.samples.at(-1).value, 79);
   assert.ok(report.droppedSamples > 0);
   assert.deepEqual(report.finalEvidence, { done: true });
+  assert.equal(report.selectorSets.length, 1);
+  assert.ok(report.samples.every(sample => sample.selectorSet === 0 && !sample.selectors));
   assert.equal(h.active(), false);
   assert.equal(h.session.finish().samples.length, MAX_SAMPLES);
   assert.equal(h.session.discard().phase, 'idle');

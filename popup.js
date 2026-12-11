@@ -427,6 +427,7 @@ elements.diagnosticsToggle.addEventListener('change', async event => {
 const diagnosis = {
   primary: document.getElementById('diagnose-primary'),
   discard: document.getElementById('diagnose-discard'),
+  returnToChat: document.getElementById('diagnose-return'),
   restart: document.getElementById('diagnose-restart'),
   guide: document.getElementById('diagnose-guide'),
   observation: document.getElementById('diagnose-observation'),
@@ -436,6 +437,24 @@ const diagnosis = {
 let diagnosticPhase = 'idle';
 let diagnosticTabId = null;
 let diagnosticBusy = false;
+let diagnosticActiveTabId = null;
+const DIAGNOSTIC_TAB_KEY = 'guidedDiagnosticTabId';
+
+async function rememberDiagnosticTab(tabId) {
+  diagnosticTabId = tabId;
+  // Session storage is extension-only and does not survive a browser restart.
+  // Never store report contents, URLs or chat identifiers here.
+  try {
+    if (tabId === null) await chrome.storage.session?.remove(DIAGNOSTIC_TAB_KEY);
+    else await chrome.storage.session?.set({ [DIAGNOSTIC_TAB_KEY]: tabId });
+  } catch { /* same-tab workflow remains available */ }
+}
+
+async function activeDiagnosticTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  diagnosticActiveTabId = tab?.id ?? null;
+  return tab;
+}
 
 function renderDiagnosis(session = { phase: 'idle' }) {
   diagnosticPhase = session.phase;
@@ -446,36 +465,57 @@ function renderDiagnosis(session = { phase: 'idle' }) {
   diagnosis.observation.classList.toggle('hidden', !recording && !finished);
   diagnosis.discard.classList.toggle('hidden', !recording && !finished);
   diagnosis.restart.classList.toggle('hidden', !finished);
+  diagnosis.returnToChat.classList.toggle('hidden', diagnosticTabId === null || diagnosticTabId === diagnosticActiveTabId || (!recording && !finished));
   diagnosis.discard.disabled = diagnosticBusy;
   diagnosis.restart.disabled = diagnosticBusy;
   diagnosis.heard.value = session.heardSound || 'unsure';
   diagnosis.guide.textContent = recording
-    ? 'Recording. Close this popup, send a reply in this same chat, wait for it to finish, then reopen and copy. Do not refresh.'
+    ? (diagnosticTabId !== diagnosticActiveTabId
+      ? 'Recording the original test chat. When that reply finishes, copy the report here or open the test chat.'
+      : 'Recording. Close this popup, send one reply, wait for it to finish, then reopen and copy. Do not refresh.')
     : finished
       ? (session.reason === 'time_limit' ? 'Recording reached its time limit. Copy the report or start again.' : 'Report ready. Copy and paste it into your support chat. Review before sharing.')
       : 'Alerts not working? Record one reply and copy a diagnostic report. Nothing is uploaded by this recorder.';
 }
 
 async function diagnosticRequest(action, heardSound) {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !isChatGPTUrl(tab.url)) throw new Error('Open the affected ChatGPT tab first.');
-  if (diagnosticTabId !== null && diagnosticTabId !== tab.id) throw new Error('Return to the same ChatGPT tab and reopen this popup.');
-  const response = await chrome.tabs.sendMessage(tab.id, { action, ...(heardSound ? { heardSound } : {}) });
+  const tab = await activeDiagnosticTab();
+  // Start uses the active chat. Finish/discard use the original recording
+  // tab, even when the popup is reopened in another browser tab/window.
+  const target = action === 'startDiagnosticSession' || diagnosticTabId === null
+    ? (tab?.id && isChatGPTUrl(tab.url) ? tab.id : null) : diagnosticTabId;
+  if (target === null) throw new Error('Open the affected ChatGPT tab first.');
+  const response = await chrome.tabs.sendMessage(target, { action, ...(heardSound ? { heardSound } : {}) });
   if (!response?.success || !['idle','recording','finished'].includes(response.session?.phase)) {
     throw new Error('Diagnosis unavailable. Reconnect ChatGPT or refresh before starting.');
   }
-  diagnosticTabId = tab.id;
+  await rememberDiagnosticTab(response.session.phase === 'idle' ? null : target);
   return response;
 }
 
 async function loadDiagnosis() {
+  let hadRecording = false;
   try {
+    const stored = await chrome.storage.session?.get(DIAGNOSTIC_TAB_KEY);
+    const saved = stored?.[DIAGNOSTIC_TAB_KEY];
+    if (Number.isInteger(saved) && saved > 0) {
+      diagnosticTabId = saved;
+      hadRecording = true;
+    }
     const response = await diagnosticRequest('diagnosticSessionStatus');
     renderDiagnosis(response.session);
+    if (hadRecording && response.session.phase === 'idle') {
+      diagnosis.guide.textContent = 'Previous recording ended when the test page was refreshed or closed. Start again in the affected chat.';
+    }
   } catch {
-    // Older/disconnected content scripts do not implement guided sessions.
-    diagnosis.primary.disabled = false;
-    diagnosis.guide.textContent = 'Open the affected ChatGPT tab. If diagnosis cannot start, reconnect or refresh.';
+    // A closed/reloaded/disconnected tab may leave a stale session pointer.
+    // Clearing it allows another test; a still-live session is discoverable
+    // again by opening the popup on its original tab.
+    await rememberDiagnosticTab(null);
+    renderDiagnosis();
+    diagnosis.guide.textContent = hadRecording
+      ? 'Could not reach the original test chat. Reopen its popup to recover the report, or start a new test.'
+      : 'Open the affected ChatGPT tab. If diagnosis cannot start, reconnect or refresh.';
   }
 }
 
@@ -507,7 +547,7 @@ async function runDiagnosis(action) {
       }
     }
   } catch {
-    diagnosis.guide.textContent = 'Diagnosis unavailable. Open the same ChatGPT tab and reconnect if needed; then try again.';
+    diagnosis.guide.textContent = 'Diagnosis unavailable. Open the original test chat and reconnect if needed, or start again.';
   } finally {
     diagnosticBusy = false;
     diagnosis.primary.disabled = diagnosis.discard.disabled = diagnosis.restart.disabled = false;
@@ -517,6 +557,16 @@ async function runDiagnosis(action) {
 diagnosis.primary.addEventListener('click', () => runDiagnosis(diagnosticPhase === 'idle' ? 'startDiagnosticSession' : 'finishDiagnosticSession'));
 diagnosis.restart.addEventListener('click', () => runDiagnosis('startDiagnosticSession'));
 diagnosis.discard.addEventListener('click', () => runDiagnosis('discardDiagnosticSession'));
+diagnosis.returnToChat.addEventListener('click', async () => {
+  if (diagnosticTabId === null) return;
+  try {
+    const tab = await chrome.tabs.update(diagnosticTabId, { active: true });
+    if (Number.isInteger(tab?.windowId)) await chrome.windows.update(tab.windowId, { focused: true });
+    window.close();
+  } catch {
+    diagnosis.guide.textContent = 'The original test chat could not be opened. Copy the report if it is still available, or start again.';
+  }
+});
 
 elements.copyDiagnostics.addEventListener('click', async () => {
   elements.copyDiagnostics.disabled = true;
