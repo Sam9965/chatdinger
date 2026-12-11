@@ -150,10 +150,11 @@ input[type="range"] { position: absolute; inset: 0; width: 100%; height: 100%; m
   .tabbtn[aria-selected="true"] { border-bottom-color: Highlight; }
 }
 
-.selector-group { display: grid; gap: 7px; }
+.selector-group { display: block; }
+.selector-group[open] > :not(summary) { margin-top: 7px; }
+.selector-group > label, .selector-group > textarea { display: block; }
 .selector-group textarea { width: 100%; min-width: 0; resize: vertical; padding: 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--text); }
 .selector-group textarea[readonly] { color: var(--muted); }
-.selector-group button { justify-self: start; }
 
 .diagnose-panel { margin: 0 0 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .diagnose-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

@@ -586,7 +586,10 @@ async function loadDiagnosis() {
     renderDiagnosis(response.session);
     if (response.session.phase !== 'idle') {
       showTab('settings');
-      document.getElementById('advanced-selectors').open = true;
+      const advanced = document.getElementById('advanced-selectors');
+      advanced.open = true;
+      // The advanced section may be below the fold in the compact popup.
+      advanced.scrollIntoView?.({ block: 'nearest' });
     }
     if (hadRecording && response.session.phase === 'idle') {
       diagnosis.guide.textContent = t('Previous recording ended when the test page was refreshed or closed. Start again in the affected chat.');

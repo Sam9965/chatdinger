@@ -80,8 +80,10 @@
           <label for="local-selectors" data-i18n="Local additions (one CSS selector per line)">Local additions (one CSS selector per line)</label>
           <p class="setting-note" data-i18n="Combined with server and built-in rules. Server refresh cannot overwrite your additions. Save an empty list to clear only local rules.">Combined with server and built-in rules. Server refresh cannot overwrite your additions. Save an empty list to clear only local rules.</p>
           <textarea id="local-selectors" rows="4" spellcheck="false" placeholder='button[aria-label="Stop"]'></textarea>
-          <button id="save-local-selectors" class="secondary-button" type="button" data-i18n="Save local selectors">Save local selectors</button>
-          <button id="view-server-selectors" class="text-button" type="button" aria-expanded="false" aria-controls="server-selectors" data-i18n="View server rules">View server rules</button>
+          <div class="diagnose-row">
+            <button id="save-local-selectors" class="secondary-button" type="button" data-i18n="Save local selectors">Save local selectors</button>
+            <button id="view-server-selectors" class="text-button" type="button" aria-expanded="false" aria-controls="server-selectors" data-i18n="View server rules">View server rules</button>
+          </div>
           <textarea id="server-selectors" class="hidden" rows="4" readonly spellcheck="false" aria-label="Server rules (read-only)" data-i18n-aria-label="Server rules (read-only)"></textarea>
           <p id="selector-feedback" class="setting-note" role="status" aria-live="polite"></p>
           <div class="diagnose-panel" aria-label="Guided diagnosis" data-i18n-aria-label="Guided diagnosis">

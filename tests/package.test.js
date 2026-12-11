@@ -53,7 +53,7 @@ test('the release ZIP contains only the package files', async t => {
     assert.equal(file.startsWith('tests/'), false, `${file} contains a test file.`);
   }
 
-  for (const file of ['manifest.json', 'shared.js', 'detector.js', 'diagnostics.js', 'content.js', 'background.js', 'offscreen.js']) {
+  for (const file of ['manifest.json', 'shared.js', 'detector.js', 'diagnostics.js', 'i18n.js', 'content.js', 'background.js', 'offscreen.js']) {
     const [{ stdout: packaged }, source] = await Promise.all([
       run('unzip', ['-p', output, file]),
       readFile(join(projectRoot, file), 'utf8')

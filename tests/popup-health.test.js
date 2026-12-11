@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { JSDOM } = require('jsdom');
 
-async function harness(t, initial, soundResult = { success: true, audioStarted: true }, initialSession = { phase: 'idle' }, { activeTab = { id: 1, url: 'https://chatgpt.com/' }, recordingTabId } = {}) {
+async function harness(t, initial, soundResult = { success: true, audioStarted: true }, initialSession = { phase: 'idle' }, { activeTab = { id: 1, url: 'https://chatgpt.com/' }, recordingTabId, localStorage = {} } = {}) {
   const dom = new JSDOM(readFileSync('popup.html', 'utf8'), { url: 'https://extension.test/', runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const { window } = dom;
@@ -13,7 +13,7 @@ async function harness(t, initial, soundResult = { success: true, audioStarted: 
   const sessionStore = recordingTabId === undefined ? {} : { guidedDiagnosticTabId: recordingTabId };
   window.chrome = {
     runtime: { getManifest: () => ({ version: '2.0.22' }), sendMessage: async message => message.action === 'testSound' ? soundResult : { success: true } },
-    storage: { local: { get: async () => ({}), set: async () => {} },
+    storage: { local: { get: async () => ({ ...localStorage }), set: async values => Object.assign(localStorage, values) },
       session: { get: async () => ({ ...sessionStore }), set: async values => Object.assign(sessionStore, values),
         remove: async key => { delete sessionStore[key]; } }, onChanged: { addListener() {} } },
     tabs: { query: async () => [activeTab],
@@ -384,4 +384,17 @@ test('language is English by default and switches to Chinese without translating
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(h.element('tab-settings-btn').textContent, 'settings');
   assert.equal(h.element('diagnose-primary').textContent, 'Start diagnosis');
+});
+
+test('reopening a recording restores advanced view and saved Chinese language', async t => {
+  const localStorage = { uiLanguage: 'zh-CN', localMainButtonSelectors: ['button[data-local-stop]'] };
+  const h = await harness(t, { success: true, monitoring: true }, undefined,
+    { phase: 'recording', sampleCount: 2 }, { recordingTabId: 1, localStorage });
+  assert.equal(h.window.document.documentElement.lang, 'zh-CN');
+  assert.equal(h.element('ui-language').value, 'zh-CN');
+  assert.equal(h.element('tab-settings-btn').getAttribute('aria-selected'), 'true');
+  assert.equal(h.element('advanced-selectors').open, true);
+  assert.equal(h.element('diagnose-primary').textContent, '结束并复制报告');
+  assert.equal(h.element('local-selectors').value, 'button[data-local-stop]');
+  assert.ok(h.element('server-selectors').classList.contains('hidden'));
 });
