@@ -546,8 +546,8 @@
       window.navigation?.removeEventListener('currententrychange', onEntryChange);
     }
 
-    function getDiagnostics() {
-      reconcile();
+    function getDiagnostics({ scan = true } = {}) {
+      if (scan) reconcile();
       return { build: BUILD, running, signals: signals(snapshot()),
         controls: controlSummary(snapshot()),
         events: events.map(event => ({ ...event })) };

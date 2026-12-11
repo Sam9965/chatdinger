@@ -590,7 +590,7 @@ test('fresh installation activates supported open tabs without reloading them', 
   chrome.tabs.reload = () => assert.fail('Installation must not reload a page.');
   await events.installed.listeners[0]({ reason: 'install' });
   assert.deepEqual(injected, [1, 2].map(tabId => ({
-    target: { tabId, frameIds: [0] }, files: ['shared.js', 'detector.js', 'content.js'], world: 'ISOLATED'
+    target: { tabId, frameIds: [0] }, files: ['shared.js', 'detector.js', 'diagnostics.js', 'content.js'], world: 'ISOLATED'
   })));
 });
 
@@ -616,7 +616,7 @@ test('updates connect open ChatGPT tabs without a refresh or setup page', async 
   chrome.tabs.create = () => assert.fail('An update must not open setup.');
   await events.installed.listeners[0]({ reason: 'update' });
   assert.equal(injected.length, 1);
-  assert.deepEqual(injected[0].files, ['shared.js', 'detector.js', 'content.js']);
+  assert.deepEqual(injected[0].files, ['shared.js', 'detector.js', 'diagnostics.js', 'content.js']);
 });
 
 test('popup reconnection shares one injection for simultaneous requests', async () => {

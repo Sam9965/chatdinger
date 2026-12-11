@@ -152,7 +152,7 @@ function connectChatGPTTab(tabId) {
       }
       await chrome.scripting.executeScript({
         target: { tabId, frameIds: [0] },
-        files: ['shared.js', 'detector.js', 'content.js'],
+        files: ['shared.js', 'detector.js', 'diagnostics.js', 'content.js'],
         world: 'ISOLATED'
       });
       const status = await chrome.tabs.sendMessage(tabId, { action: 'getStatus' }, { frameId: 0 });

@@ -44,6 +44,7 @@ let currentChatGptSelectors = [...CHATGPT_BUTTON_SELECTORS];
 let serverSelectors = [];
 let localSelectors = [];
 let detector = null;
+let diagnosticSession = null;
 let generationTimeStart = null;
 let completionInFlight = false;
 let completionQueue = Promise.resolve();
@@ -67,6 +68,7 @@ window.addEventListener(INSTANCE_EVENT, retireInvalidContext);
 function dispose() {
   if (disposed) return;
   disposed = true;
+  diagnosticSession?.discard();
   detector?.stop();
   window.removeEventListener('DOMContentLoaded', init);
   window.removeEventListener('pagehide', onPageHide);
@@ -312,6 +314,34 @@ function setAudioFailure(failed) {
   publishHealth();
 }
 
+function diagnosticEvidence({ scan = false } = {}) {
+  const status = scan ? currentStatus() : {
+    ...effectiveHealth(detector?.getStatus()), contentBuild: CONTENT_BUILD,
+    selectorRevision: Shared.selectorFingerprint(currentChatGptSelectors), audioFailed
+  };
+  return { success: true, status,
+    detector: detector?.getDiagnostics?.({ scan }) || null,
+    selectorSources: { localCount: localSelectors.length, serverCount: serverSelectors.length,
+      effectiveCount: currentChatGptSelectors.length },
+    sound: { enabled: settings.enabled, notifyOnActiveTab: settings.notifyOnActiveTab,
+      volume: settings.volume, failed: audioFailed, events: soundEvents.map(event => ({ ...event })) } };
+}
+
+function diagnosticSnapshot() {
+  const evidence = diagnosticEvidence();
+  const sources = { local: [...localSelectors], server: [...serverSelectors], builtIn: [...CHATGPT_BUTTON_SELECTORS] };
+  return {
+    status: { state: evidence.status.state, code: evidence.status.code, enabled: evidence.status.enabled,
+      monitoring: evidence.status.monitoring, isGenerating: evidence.status.isGenerating, audioFailed,
+      attempts: evidence.status.attempts, selectorRevision: evidence.status.selectorRevision },
+    signals: evidence.detector?.signals, detectorControls: evidence.detector?.controls,
+    selectors: sources, dom: globalThis.ChatDingerDiagnostics.captureControls(document, sources,
+      globalThis.ChatDingerDetector, Shared.getChatGPTButtonState),
+    sound: { enabled: settings.enabled, notifyOnActiveTab: settings.notifyOnActiveTab, volume: settings.volume,
+      lastEvent: soundEvents.at(-1) || null }
+  };
+}
+
 function onRuntimeMessage(message, sender, sendResponse) {
   if (message?.target === 'offscreen') return false;
   if (message?.action === 'getStatus') {
@@ -319,12 +349,19 @@ function onRuntimeMessage(message, sender, sendResponse) {
     return false;
   }
   if (message?.action === 'getDiagnostics' && sender?.id === chrome.runtime.id && !sender.tab) {
-    sendResponse({ success: true, status: currentStatus(),
-      detector: detector?.getDiagnostics?.() || null,
-      selectorSources: { localCount: localSelectors.length, serverCount: serverSelectors.length,
-        effectiveCount: currentChatGptSelectors.length },
-      sound: { enabled: settings.enabled, notifyOnActiveTab: settings.notifyOnActiveTab,
-        volume: settings.volume, failed: audioFailed, events: soundEvents.map(event => ({ ...event })) } });
+    sendResponse(diagnosticEvidence({ scan: true }));
+    return false;
+  }
+  if (['diagnosticSessionStatus', 'startDiagnosticSession', 'finishDiagnosticSession', 'discardDiagnosticSession'].includes(message?.action)) {
+    if (sender?.id !== chrome.runtime.id || sender.tab) return false;
+    if (!diagnosticSession) { sendResponse({ success: false, code: 'diagnosis_unavailable' }); return false; }
+    let report;
+    switch (message.action) {
+      case 'startDiagnosticSession': diagnosticSession.start(); break;
+      case 'finishDiagnosticSession': report = diagnosticSession.finish('user_finished', message.heardSound); break;
+      case 'discardDiagnosticSession': diagnosticSession.discard(); break;
+    }
+    sendResponse({ success: true, session: diagnosticSession.status(), ...(report ? { report } : {}) });
     return false;
   }
   if (message?.action === 'setAudioHealth' && sender?.id === chrome.runtime.id
@@ -401,6 +438,11 @@ async function init() {
   detector.setSelectors(currentChatGptSelectors);
   detector.setEnabled(settings.enabled);
   detector.start();
+  if (globalThis.ChatDingerDiagnostics) {
+    diagnosticSession = globalThis.ChatDingerDiagnostics.createSession({
+      window, document, capture: diagnosticSnapshot, finalEvidence: () => diagnosticEvidence()
+    });
+  }
   window.addEventListener('pagehide', onPageHide);
   window.addEventListener('pageshow', onPageShow);
   document.addEventListener('visibilitychange', onVisibilityChange);
@@ -408,6 +450,7 @@ async function init() {
 }
 
 function onPageHide() {
+  if (diagnosticSession?.status().phase === 'recording') diagnosticSession.finish('page_navigation');
   detector?.stop();
 }
 

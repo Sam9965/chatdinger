@@ -50,7 +50,7 @@ async function harness(t, responses = [], { navigation = false, html, stored = {
       } },
     storage: { local: { get: async () => window.JSON.parse(JSON.stringify(stored)) }, onChanged: { addListener: fn => { storageListener = fn; } } }
   };
-  for (const file of ['shared.js', 'detector.js', 'content.js']) window.eval(readFileSync(file, 'utf8'));
+  for (const file of ['shared.js', 'detector.js', 'diagnostics.js', 'content.js']) window.eval(readFileSync(file, 'utf8'));
   t.after(() => { window.dispatchEvent(new window.PageTransitionEvent('pagehide')); window.close(); });
   function tick(milliseconds) {
     const end = time + milliseconds;
@@ -413,4 +413,30 @@ test('server and local rules both work, and clearing local leaves server rules i
   assert.equal(h.messages.filter(m => m.action === 'playNotificationSound').length, 2);
   assert.equal(h.send({ action: 'getDiagnostics' }).selectorSources.localCount, 0);
   assert.equal(h.send({ action: 'getDiagnostics' }).selectorSources.serverCount, 1);
+});
+
+test('guided diagnosis captures a missed control independently of configured rules', async t => {
+  const h = await harness(t);
+  const doc = h.window.document;
+  const old = doc.querySelector('.bg-composer-primary');
+  assert.equal(h.send({ action: 'startDiagnosticSession' }, { id: 'other' }), undefined);
+  assert.equal(h.send({ action: 'startDiagnosticSession' }).session.phase, 'recording');
+  old.remove();
+  const stop = doc.createElement('button');
+  stop.className = 'size-token-button-composer';
+  stop.setAttribute('aria-label', '停止生成');
+  stop.setAttribute('data-private', 'PRIVATE_TOKEN');
+  stop.textContent = 'PRIVATE_RESPONSE';
+  doc.querySelector('main').appendChild(stop);
+  await h.advance(2000);
+  stop.remove();
+  doc.querySelector('[data-composer-footer-responsive]').appendChild(old);
+  await h.advance(2000);
+  const result = h.send({ action: 'finishDiagnosticSession', heardSound: 'not_heard' });
+  assert.equal(result.session.phase, 'finished');
+  assert.equal(result.report.heardSound, 'not_heard');
+  assert.ok(result.report.samples.some(s => s.dom.controls.some(c => c.label === '停止生成' && c.isGenerating)));
+  assert.doesNotMatch(JSON.stringify(result.report), /PRIVATE_|https?:/);
+  assert.equal(h.send({ action: 'diagnosticSessionStatus' }).session.phase, 'finished');
+  assert.equal(h.send({ action: 'discardDiagnosticSession' }).session.phase, 'idle');
 });

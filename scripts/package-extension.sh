@@ -13,6 +13,7 @@ zip -q -r "$output" \
   shared.js \
   metrics.js \
   detector.js \
+  diagnostics.js \
   background.js \
   content.js \
   offscreen.html \
