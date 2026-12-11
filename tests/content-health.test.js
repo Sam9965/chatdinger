@@ -440,3 +440,28 @@ test('guided diagnosis captures a missed control independently of configured rul
   assert.equal(h.send({ action: 'diagnosticSessionStatus' }).session.phase, 'finished');
   assert.equal(h.send({ action: 'discardDiagnosticSession' }).session.phase, 'idle');
 });
+
+test('guided recording pins mid-response control loss, recovery and final ding', async t => {
+  const h = await harness(t);
+  const doc = h.window.document;
+  const button = doc.querySelector('.bg-composer-primary');
+  h.send({ action: 'startDiagnosticSession' });
+  button.setAttribute('aria-label', 'Stop');
+  await h.advance(2000);
+  assert.equal(h.status().state, 'generating');
+  button.remove();
+  await h.advance(15000);
+  assert.equal(h.status().code, 'controls_missing');
+  doc.querySelector('[data-composer-footer-responsive]').appendChild(button);
+  await h.advance(2000);
+  assert.equal(h.status().state, 'generating');
+  button.setAttribute('aria-label', 'Start Voice');
+  await h.advance(2000);
+  const report = h.send({ action: 'finishDiagnosticSession', heardSound: 'heard' }).report;
+  assert.ok(report.checkpoints.some(c => c.kind === 'controls_gap' && c.event.globalControls === 0));
+  assert.ok(report.checkpoints.some(c => c.kind === 'detection_failure' && c.event.code === 'controls_missing'));
+  assert.ok(report.checkpoints.some(c => c.kind === 'controls_restored'));
+  assert.ok(report.timeline.some(e => e.event === 'response_end'));
+  assert.ok(report.timeline.some(e => e.event === 'sound' && e.outcome === 'started'));
+  assert.equal(h.messages.filter(m => m.action === 'playNotificationSound').length, 1);
+});

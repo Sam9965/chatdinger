@@ -89,6 +89,7 @@ function dispose() {
 function recordSoundEvent(outcome) {
   soundEvents.push({ at: Date.now(), outcome });
   if (soundEvents.length > 12) soundEvents.shift();
+  diagnosticSession?.noteEvent({ event: 'sound', outcome });
 }
 
 function normalizeSettings(rawSettings) {
@@ -129,8 +130,12 @@ function readServerSelectors(rawSelectors) {
 }
 
 function applySelectorSources() {
+  const previousRevision = Shared.selectorFingerprint(currentChatGptSelectors);
   currentChatGptSelectors = [...new Set([...localSelectors, ...serverSelectors, ...CHATGPT_BUTTON_SELECTORS])];
   detector?.setSelectors(currentChatGptSelectors);
+  diagnosticSession?.noteEvent({ event: 'selector_update', previousRevision,
+    selectorRevision: Shared.selectorFingerprint(currentChatGptSelectors),
+    localCount: localSelectors.length, serverCount: serverSelectors.length });
 }
 
 async function loadState() {
@@ -421,7 +426,16 @@ async function init() {
   detector = globalThis.ChatDingerDetector.create({
     document, window, getButtonState: Shared.getChatGPTButtonState,
     refresh: async () => {
-      const result = await chrome.runtime.sendMessage({ action: 'refreshSelectors', reason: 'recovery' });
+      diagnosticSession?.noteEvent({ event: 'selector_refresh_start' });
+      let result;
+      try {
+        result = await chrome.runtime.sendMessage({ action: 'refreshSelectors', reason: 'recovery' });
+      } catch (error) {
+        diagnosticSession?.noteEvent({ event: 'selector_refresh_result', success: false });
+        throw error;
+      }
+      diagnosticSession?.noteEvent({ event: 'selector_refresh_result', success: result?.success === true,
+        retryAfterMs: Number.isFinite(result?.retryAfterMs) ? result.retryAfterMs : null });
       if (result?.success && result.config) {
         // Read storage again rather than letting an in-flight recovery replace
         // a newer local edit. The detector must not apply the raw server config.
@@ -432,6 +446,7 @@ async function init() {
       return { success: result?.success, retryAfterMs: result?.retryAfterMs };
     },
     onHealth: publishHealth,
+    onTrace: entry => diagnosticSession?.noteEvent(entry),
     onComplete: duration => {
       completionQueue = completionQueue.catch(() => {}).then(() => {
         if (!contextAlive()) return;

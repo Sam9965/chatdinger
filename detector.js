@@ -45,7 +45,7 @@
       || composers[0] || null;
   }
 
-  function create({ document, window, getButtonState, refresh, onComplete, onHealth = () => {}, now = Date.now }) {
+  function create({ document, window, getButtonState, refresh, onComplete, onHealth = () => {}, onTrace = null, now = Date.now }) {
     let selectors = [...BUTTONS];
     let enabled = true;
     let running = false;
@@ -111,8 +111,11 @@
     }
 
     function trace(event, details = {}) {
-      events.push({ ms: Math.max(0, now() - traceStart), event, ...details });
+      const entry = { ms: Math.max(0, now() - traceStart), event, ...details };
+      events.push(entry);
       if (events.length > 100) events.shift();
+      // Observational only: a diagnostic listener must not affect detection.
+      try { onTrace?.({ ...entry }); } catch {}
     }
 
     function signals(state) {

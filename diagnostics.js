@@ -7,6 +7,9 @@
   const MAX_MS = 45 * 60 * 1000;
   const MAX_SAMPLES = 48;
   const KEEP_FIRST = 8;
+  const MAX_EVENTS = 160;
+  const MAX_CHECKPOINTS = 16;
+  const KEEP_FIRST_CHECKPOINTS = 6;
   const POLL_MS = 1000;
   const MIN_SAMPLE_MS = 400;
   const OBSERVATIONS = new Set(['heard', 'not_heard', 'unsure']);
@@ -74,6 +77,46 @@
 
   function createSession({ window, document, capture, finalEvidence, now = Date.now }) {
     let record = null, interval = null, pending = null, observer = null, lastSampleAt = 0, lastKey = null;
+    let lastFrame = null, gapActive = false;
+
+    function appendBounded(items, item, max, keepFirst, counter) {
+      if (items.length >= max) {
+        items.splice(keepFirst, 1);
+        record[counter]++;
+      }
+      items.push(item);
+    }
+
+    function checkpoint(kind, event) {
+      appendBounded(record.checkpoints, { kind, event, before: lastFrame, after: null },
+        MAX_CHECKPOINTS, KEEP_FIRST_CHECKPOINTS, 'droppedCheckpoints');
+    }
+
+    function observeGap(signals, entry) {
+      if (!signals) return;
+      const gap = Boolean(signals.enabled && signals.chatPage && !signals.navigationBlocked
+        && signals.tracked && !signals.busy && !signals.idle);
+      if (gap === gapActive) return;
+      gapActive = gap;
+      checkpoint(gap ? 'controls_gap' : signals.busy || signals.idle ? 'controls_restored' : 'tracking_ended_during_gap', entry);
+    }
+
+    // Receive exact detector transitions, even if a DOM polling sample misses
+    // them. DOM capture is scheduled, never executed inside detector reconcile.
+    function noteEvent(details) {
+      if (record?.phase !== 'recording' || now() - record.startedAt >= MAX_MS) return;
+      const { ms: detectorMs, ...event } = details;
+      const entry = { ...event, ms: Math.max(0, now() - record.startedAt),
+        ...(Number.isFinite(detectorMs) ? { detectorMs } : {}) };
+      appendBounded(record.timeline, entry, MAX_EVENTS, 24, 'droppedEvents');
+      if (entry.event === 'signals') observeGap(entry, entry);
+      if (entry.event === 'health' && entry.code) checkpoint('detection_failure', entry);
+      if (entry.event === 'selector_update') checkpoint('selector_update', entry);
+      if (entry.event === 'selector_refresh_result' && !entry.success) checkpoint('selector_refresh_failed', entry);
+      if (entry.event === 'sound' && ['failed', 'request_failed'].includes(entry.outcome)) checkpoint('audio_failure', entry);
+      if (entry.event === 'reset' && entry.tracked) checkpoint('tracking_reset', entry);
+      schedule();
+    }
 
     function clearTimers() {
       if (interval !== null) window.clearInterval(interval);
@@ -89,13 +132,20 @@
       let snapshot;
       try { snapshot = capture(record.startedAt); } catch { snapshot = { error: 'capture_failed' }; }
       const key = JSON.stringify(snapshot);
-      if (!force && key === lastKey) return;
-      lastKey = key;
-      if (record.samples.length >= MAX_SAMPLES) {
-        record.samples.splice(KEEP_FIRST, 1);
-        record.droppedSamples++;
+      const frame = { ms: Math.max(0, now() - record.startedAt), ...snapshot };
+      // A session may start while controls are already missing, or a detector
+      // transition may not have been emitted yet. Sampled signals are backup.
+      observeGap(snapshot.signals, { event: 'sampled_signals', ms: frame.ms,
+        ...(snapshot.signals || {}), ...(snapshot.detectorControls || {}) });
+      if (snapshot.error && key !== lastKey) checkpoint('capture_failed', { event: snapshot.error, ms: frame.ms });
+      // Resolve pending checkpoints even if the sampled DOM is unchanged.
+      for (const point of record.checkpoints) {
+        if (point.after === null) point.after = frame;
       }
-      record.samples.push({ ms: Math.max(0, now() - record.startedAt), ...snapshot });
+      if (!force && key === lastKey) { lastFrame = frame; return; }
+      lastKey = key;
+      appendBounded(record.samples, frame, MAX_SAMPLES, KEEP_FIRST, 'droppedSamples');
+      lastFrame = frame;
     }
 
     function finish(reason = 'user_finished', observation) {
@@ -111,7 +161,8 @@
         // arrays in each sample use the same order as its selectorSet entry.
         const keys = new Map();
         record.selectorSets = [];
-        for (const entry of record.samples) {
+        const frames = [...record.samples, ...record.checkpoints.flatMap(point => [point.before, point.after]).filter(Boolean)];
+        for (const entry of frames) {
           if (!entry.selectors) continue;
           const key = JSON.stringify(entry.selectors);
           if (!keys.has(key)) {
@@ -144,6 +195,7 @@
       if (record?.phase === 'recording' && now() - record.startedAt >= MAX_MS) finish('time_limit');
       return record ? {
         phase: record.phase, sampleCount: record.samples.length,
+        checkpointCount: record.checkpoints.length, droppedCheckpoints: record.droppedCheckpoints,
         elapsedMs: Math.max(0, (record.endedAt ?? now()) - record.startedAt),
         reason: record.reason || null, heardSound: record.heardSound
       } : { phase: 'idle' };
@@ -152,8 +204,11 @@
     function start() {
       if (status().phase === 'recording') return status();
       clearTimers();
-      record = { format: 2, phase: 'recording', startedAt: now(), heardSound: 'unsure', samples: [], droppedSamples: 0 };
+      record = { format: 3, phase: 'recording', startedAt: now(), heardSound: 'unsure',
+        samples: [], timeline: [], checkpoints: [], droppedSamples: 0, droppedEvents: 0, droppedCheckpoints: 0 };
       lastKey = null;
+      lastFrame = null;
+      gapActive = false;
       sample(true);
       interval = window.setInterval(tick, POLL_MS);
       observer = new window.MutationObserver(schedule);
@@ -164,9 +219,9 @@
       return status();
     }
 
-    function discard() { clearTimers(); record = null; lastKey = null; return status(); }
-    return { start, status, finish, discard };
+    function discard() { clearTimers(); record = null; lastKey = null; lastFrame = null; gapActive = false; return status(); }
+    return { start, status, finish, discard, noteEvent };
   }
 
-  return Object.freeze({ createSession, captureControls, MAX_MS, MAX_SAMPLES });
+  return Object.freeze({ createSession, captureControls, MAX_MS, MAX_SAMPLES, MAX_EVENTS, MAX_CHECKPOINTS });
 });
