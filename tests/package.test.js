@@ -25,6 +25,7 @@ test('the release ZIP contains only the package files', async t => {
     'shared.js',
     'detector.js',
     'diagnostics.js',
+    'i18n.js',
     'background.js',
     'content.js',
     'popup.html',

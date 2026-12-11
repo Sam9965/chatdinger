@@ -8,6 +8,10 @@ const {
   normalizeSettings
 } = ChatDingerShared;
 
+const locale = ChatDingerI18n.create();
+const t = locale.t;
+const languageSelect = document.getElementById('ui-language');
+
 const SOUND_LABELS = {
   'soft-tap.wav': 'Soft tap',
   'alert.mp3': 'Alert',
@@ -64,7 +68,7 @@ let soundTestInFlight = false;
 
 function showStatus(message, kind = 'success', duration = 4000) {
   window.clearTimeout(statusTimer);
-  elements.statusMessage.textContent = message;
+  elements.statusMessage.textContent = t(message);
   elements.statusMessage.dataset.kind = kind;
   elements.statusMessage.classList.remove('hidden');
   statusTimer = window.setTimeout(() => elements.statusMessage.classList.add('hidden'), duration);
@@ -101,7 +105,7 @@ function buildSoundOptions() {
   for (const sound of soundChoices()) {
     const option = document.createElement('option');
     option.value = sound.value;
-    option.textContent = sound.label;
+    option.textContent = t(sound.label);
     elements.soundSelect.appendChild(option);
   }
 }
@@ -114,7 +118,7 @@ function updateSettingsUI() {
   elements.unreadTabToggle.checked = currentSettings.markUnreadTab;
   const volumePercent = Math.round(clampVolume(currentSettings.volume) * 100);
   elements.volumeSlider.value = String(volumePercent);
-  elements.volumeValue.textContent = `Volume: ${volumePercent}%`;
+  elements.volumeValue.textContent = t('Volume: {n}%', { n: volumePercent });
   elements.volumeThumb.style.left = `${volumePercent}%`;
   elements.soundSelect.value = currentSettings.selectedSound;
 }
@@ -131,7 +135,7 @@ selectorPanel.viewServer.addEventListener('click', () => {
   const expanded = selectorPanel.viewServer.getAttribute('aria-expanded') !== 'true';
   selectorPanel.viewServer.setAttribute('aria-expanded', String(expanded));
   selectorPanel.server.classList.toggle('hidden', !expanded);
-  selectorPanel.viewServer.textContent = expanded ? 'Hide server rules' : 'View server rules';
+  selectorPanel.viewServer.textContent = t(expanded ? 'Hide server rules' : 'View server rules');
 });
 
 function renderServerSelectors(value) {
@@ -148,16 +152,16 @@ selectorPanel.save.addEventListener('click', async () => {
   const lines = [...new Set(selectorPanel.local.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
   const rules = ChatDingerShared.validateLocalSelectors(lines, document);
   if (!rules) {
-    selectorPanel.feedback.textContent = 'Invalid CSS selector, or more than 12 rules / 240 characters per rule. Nothing saved.';
+    selectorPanel.feedback.textContent = t('Invalid CSS selector, or more than 12 rules / 240 characters per rule. Nothing saved.');
     return;
   }
   selectorPanel.save.disabled = true;
   try {
     await chrome.storage.local.set({ localMainButtonSelectors: rules });
     renderLocalSelectors(rules);
-    selectorPanel.feedback.textContent = 'Local rules saved. Server rules are unchanged.';
+    selectorPanel.feedback.textContent = t('Local rules saved. Server rules are unchanged.');
   } catch {
-    selectorPanel.feedback.textContent = 'Could not save local rules.';
+    selectorPanel.feedback.textContent = t('Could not save local rules.');
   } finally {
     selectorPanel.save.disabled = false;
   }
@@ -195,8 +199,9 @@ saveDiagnosticProjectButton.addEventListener('click', async () => {
 });
 
 async function loadSettings() {
-  const { chatAlertSettings, diagnosticsEnabled, customSelectors, localMainButtonSelectors, diagnosticProject } =
-    await chrome.storage.local.get(['chatAlertSettings', 'diagnosticsEnabled', 'customSelectors', 'localMainButtonSelectors', ChatDingerDiagnostics.DIAGNOSTIC_PROJECT_KEY]);
+  const { chatAlertSettings, diagnosticsEnabled, customSelectors, localMainButtonSelectors, diagnosticProject, uiLanguage } =
+    await chrome.storage.local.get(['chatAlertSettings', 'diagnosticsEnabled', 'customSelectors', 'localMainButtonSelectors', ChatDingerDiagnostics.DIAGNOSTIC_PROJECT_KEY, ChatDingerI18n.LANGUAGE_KEY]);
+  applyLanguage(uiLanguage);
   renderDiagnosticProject(diagnosticProject);
   renderServerSelectors(customSelectors);
   renderLocalSelectors(localMainButtonSelectors);
@@ -204,6 +209,32 @@ async function loadSettings() {
   currentSettings = normalizeSettings(chatAlertSettings);
   updateSettingsUI();
 }
+
+function applyLanguage(value) {
+  languageSelect.value = locale.apply(document, value);
+  buildSoundOptions();
+  updateSettingsUI();
+  selectorPanel.viewServer.textContent = t(selectorPanel.viewServer.getAttribute('aria-expanded') === 'true'
+    ? 'Hide server rules' : 'View server rules');
+  elements.viewMilestones.textContent = t(elements.viewMilestones.getAttribute('aria-expanded') === 'true'
+    ? 'Show less' : 'View all');
+}
+
+languageSelect.addEventListener('change', async () => {
+  const previous = locale.language;
+  const next = ChatDingerI18n.normalizeLanguage(languageSelect.value);
+  languageSelect.disabled = true;
+  try {
+    await chrome.storage.local.set({ [ChatDingerI18n.LANGUAGE_KEY]: next });
+    applyLanguage(next);
+    if (lastRenderedStats) renderDashboard(lastRenderedStats);
+    await Promise.all([loadDiagnosis(), refreshHealth()]);
+    showStatus('Language saved.');
+  } catch {
+    languageSelect.value = previous;
+    showStatus('Could not save language.', 'error');
+  } finally { languageSelect.disabled = false; }
+});
 
 async function saveSettings(message) {
   currentSettings = normalizeSettings(currentSettings);
@@ -220,12 +251,12 @@ async function saveSettings(message) {
 function setHealth(state, title, detail, action = null) {
   elements.health.dataset.state = state;
   elements.health.classList.remove('hidden');
-  elements.healthTitle.textContent = title;
-  elements.healthDetail.textContent = detail;
+  elements.healthTitle.textContent = t(title);
+  elements.healthDetail.textContent = t(detail);
   healthAction = action;
   elements.healthReport.classList.toggle('hidden', state !== 'error');
   if (action) {
-    elements.healthAction.textContent = action.label;
+    elements.healthAction.textContent = t(action.label);
     elements.healthAction.classList.remove('hidden');
   } else {
     elements.healthAction.classList.add('hidden');
@@ -278,7 +309,8 @@ async function refreshHealth() {
       setHealth('checking', 'Reconnecting automatically', 'Chat Dinger is checking for a repair. Keep this chat open.');
     } else {
       const seconds = Math.max(0, Math.ceil(((response.nextRetryAt || 0) - Date.now()) / 1000));
-      const retry = seconds > 60 ? `Automatic retry in ${Math.ceil(seconds / 60)} minutes.` : seconds ? `Automatic retry in ${seconds} seconds.` : 'Chat Dinger will try again automatically.';
+      const retry = seconds > 60 ? t('Automatic retry in {n} minutes.', { n: Math.ceil(seconds / 60) })
+        : seconds ? t('Automatic retry in {n} seconds.', { n: seconds }) : 'Chat Dinger will try again automatically.';
       setHealth('error', 'Alerts are temporarily unavailable', retry, { type: 'repair', tabId: tab.id, label: 'Retry connection' });
     }
   } catch (_error) {
@@ -292,13 +324,13 @@ function renderDashboard(stats) {
   const time = document.getElementById('hud-wait-time');
   time.replaceChildren();
   const unitNames = { s: 'second', m: 'minute', h: 'hour', d: 'day' };
-  time.setAttribute('aria-label', stats.time.map(part => `${part.value} ${unitNames[part.unit]}${part.value === 1 ? '' : 's'}`).join(' '));
+  time.setAttribute('aria-label', stats.time.map(part => `${part.value} ${t(unitNames[part.unit] + (part.value === 1 ? '' : 's'))}`).join(' '));
   for (const part of stats.time) {
     const value = document.createElement('span');
     value.textContent = part.value.toLocaleString('en-US');
     const unit = document.createElement('span');
     unit.className = 'time-unit';
-    unit.textContent = part.unit;
+    unit.textContent = t(part.unit);
     value.appendChild(unit);
     time.appendChild(value);
   }
@@ -306,9 +338,9 @@ function renderDashboard(stats) {
   document.getElementById('hud-lifetime').textContent = stats.dings.toLocaleString('en-US');
   document.getElementById('featured-milestone').dataset.empty = String(!stats.featured);
   document.getElementById('milestone-stamp').textContent = stats.featured?.stamp || '01';
-  document.getElementById('milestone-title').textContent = stats.featured?.title || 'Your first ding.';
-  document.getElementById('milestone-detail').textContent = stats.featured?.detail || 'One completed response starts your collection.';
-  document.getElementById('milestone-count').textContent = `${stats.reached} of ${stats.milestones.length} reached`;
+  document.getElementById('milestone-title').textContent = t(stats.featured?.title || 'Your first ding.');
+  document.getElementById('milestone-detail').textContent = t(stats.featured?.detail || 'One completed response starts your collection.');
+  document.getElementById('milestone-count').textContent = t('{n} of {total} reached', { n: stats.reached, total: stats.milestones.length });
   const list = document.getElementById('milestone-items');
   list.replaceChildren();
   for (const milestone of stats.milestones) {
@@ -316,14 +348,14 @@ function renderDashboard(stats) {
     item.className = milestone.reached ? 'reached' : 'not-reached';
     const copy = document.createElement('div');
     const title = document.createElement('strong');
-    title.textContent = milestone.title;
+    title.textContent = t(milestone.title);
     const detail = document.createElement('span');
-    detail.textContent = milestone.detail;
+    detail.textContent = t(milestone.detail);
     copy.append(title, detail);
     const status = document.createElement('span');
     status.className = 'milestone-check';
     status.textContent = milestone.reached ? '✓' : '○';
-    status.setAttribute('aria-label', milestone.reached ? 'Reached' : 'Not reached');
+    status.setAttribute('aria-label', t(milestone.reached ? 'Reached' : 'Not reached'));
     item.append(copy, status);
     list.appendChild(item);
   }
@@ -339,7 +371,7 @@ async function loadMetricsAndRender() {
   } catch (error) {
     console.warn('Chat Dinger: Could not load the local stats.', error);
     const message = document.getElementById('metrics-error');
-    message.textContent = 'Stats could not load. Close and open Chat Dinger again.';
+    message.textContent = t('Stats could not load. Close and open Chat Dinger again.');
     message.classList.remove('hidden');
     if (!lastRenderedStats) {
       document.getElementById('hud-wait-time').textContent = '—';
@@ -358,7 +390,7 @@ function snapshotCanvas(stats) {
   const text = (value, x, y, size, color = '#fff9ed', weight = 400) => {
     ctx.fillStyle = color;
     ctx.font = `${weight} ${size}px ui-monospace, Menlo, Consolas, monospace`;
-    ctx.fillText(value, x, y);
+    ctx.fillText(t(value), x, y);
   };
   ctx.fillStyle = '#4a3375';
   ctx.fillRect(0, 0, 720, 800);
@@ -501,7 +533,7 @@ function renderDiagnosis(session = { phase: 'idle' }) {
   diagnosticPhase = session.phase;
   const recording = session.phase === 'recording';
   const finished = session.phase === 'finished';
-  diagnosis.primary.textContent = recording ? 'Finish & copy report' : finished ? 'Copy report again' : 'Start diagnosis';
+  diagnosis.primary.textContent = t(recording ? 'Finish & copy report' : finished ? 'Copy report again' : 'Start diagnosis');
   diagnosis.primary.disabled = diagnosticBusy;
   diagnosis.observation.classList.toggle('hidden', !recording && !finished);
   diagnosis.discard.classList.toggle('hidden', !recording && !finished);
@@ -513,14 +545,14 @@ function renderDiagnosis(session = { phase: 'idle' }) {
   diagnosis.restart.disabled = diagnosticBusy;
   diagnosis.heard.value = session.heardSound || 'unsure';
   const checkpoints = session.checkpointCount || 0;
-  const evidenceNote = checkpoints ? ` Captured ${checkpoints} diagnostic checkpoints.` : '';
+  const evidenceNote = checkpoints ? t(' Captured {n} diagnostic checkpoints.', { n: checkpoints }) : '';
   diagnosis.guide.textContent = recording
-    ? ((diagnosticTabId !== diagnosticActiveTabId
+    ? t(diagnosticTabId !== diagnosticActiveTabId
       ? 'Recording the original test chat. When that reply finishes, copy the report here or open the test chat.'
-      : 'Recording. Close this popup, send one reply, wait for it to finish, then reopen and copy. Do not refresh.') + evidenceNote)
-    : finished
+      : 'Recording. Close this popup, send one reply, wait for it to finish, then reopen and copy. Do not refresh.') + evidenceNote
+    : t(finished
       ? (session.reason === 'time_limit' ? 'Recording reached its time limit. Copy the report or start again.' : 'Report ready. Copy and paste it into your support chat. Review before sharing.')
-      : 'Alerts not working? Record one reply and copy a diagnostic report. Nothing is uploaded by this recorder.';
+      : 'Alerts not working? Record one reply and copy a diagnostic report. Nothing is uploaded by this recorder.');
 }
 
 async function diagnosticRequest(action, heardSound) {
@@ -554,7 +586,7 @@ async function loadDiagnosis() {
       document.getElementById('advanced-selectors').open = true;
     }
     if (hadRecording && response.session.phase === 'idle') {
-      diagnosis.guide.textContent = 'Previous recording ended when the test page was refreshed or closed. Start again in the affected chat.';
+      diagnosis.guide.textContent = t('Previous recording ended when the test page was refreshed or closed. Start again in the affected chat.');
     }
   } catch {
     // A closed/reloaded/disconnected tab may leave a stale session pointer.
@@ -562,9 +594,9 @@ async function loadDiagnosis() {
     // again by opening the popup on its original tab.
     await rememberDiagnosticTab(null);
     renderDiagnosis();
-    diagnosis.guide.textContent = hadRecording
+    diagnosis.guide.textContent = t(hadRecording
       ? 'Could not reach the original test chat. Reopen its popup to recover the report, or start a new test.'
-      : 'Open the affected ChatGPT tab. If diagnosis cannot start, reconnect or refresh.';
+      : 'Open the affected ChatGPT tab. If diagnosis cannot start, reconnect or refresh.');
   }
 }
 
@@ -593,14 +625,14 @@ async function runDiagnosis(action, exportMode = 'copy') {
     if (action !== 'finishDiagnosticSession') diagnosis.output.value = '';
     if (action === 'finishDiagnosticSession') {
       if (!response.report) {
-        diagnosis.guide.textContent = 'No recording found. Start diagnosis and reproduce the problem in this same chat without refreshing.';
+        diagnosis.guide.textContent = t('No recording found. Start diagnosis and reproduce the problem in this same chat without refreshing.');
         return;
       }
       const report = ChatDingerDiagnostics.withAgentPrompt(
         { extensionVersion: chrome.runtime.getManifest().version, ...response.report }, await diagnosticProjectForExport());
       if (exportMode === 'download') {
         downloadDiagnosticReport(report);
-        diagnosis.guide.textContent = 'Full JSON download requested. Attach the file to your support chat.';
+        diagnosis.guide.textContent = t('Full JSON download requested. Attach the file to your support chat.');
         return;
       }
       const result = ChatDingerDiagnostics.prepareClipboardReport(report);
@@ -608,20 +640,20 @@ async function runDiagnosis(action, exportMode = 'copy') {
       // The unabridged report is still available via Save full JSON.
       diagnosis.output.value = result.text;
       diagnosis.output.classList.remove('hidden');
-      const sizeNote = result.compact
-        ? ' Compact report copied to fit the clipboard budget; use Save full JSON for all retained evidence.'
-        : ' Paste the report into your support chat.';
+      const sizeNote = t(result.compact
+        ? 'Compact report copied to fit the clipboard budget; use Save full JSON for all retained evidence.'
+        : 'Copied. Paste the report into your support chat.');
       try {
         await navigator.clipboard.writeText(result.text);
-        diagnosis.guide.textContent = result.compact ? sizeNote.trim() : 'Copied.' + sizeNote;
+        diagnosis.guide.textContent = sizeNote;
       } catch {
         diagnosis.output.focus();
         diagnosis.output.select();
-        diagnosis.guide.textContent = 'Clipboard unavailable. Copy the selected report manually or use Save full JSON.';
+        diagnosis.guide.textContent = t('Clipboard unavailable. Copy the selected report manually or use Save full JSON.');
       }
     }
   } catch {
-    diagnosis.guide.textContent = 'Diagnosis unavailable. Open the original test chat and reconnect if needed, or start again.';
+    diagnosis.guide.textContent = t('Diagnosis unavailable. Open the original test chat and reconnect if needed, or start again.');
   } finally {
     diagnosticBusy = false;
     diagnosis.primary.disabled = diagnosis.discard.disabled = diagnosis.restart.disabled = diagnosis.download.disabled = false;
@@ -639,7 +671,7 @@ diagnosis.returnToChat.addEventListener('click', async () => {
     if (Number.isInteger(tab?.windowId)) await chrome.windows.update(tab.windowId, { focused: true });
     window.close();
   } catch {
-    diagnosis.guide.textContent = 'The original test chat could not be opened. Copy the report if it is still available, or start again.';
+    diagnosis.guide.textContent = t('The original test chat could not be opened. Copy the report if it is still available, or start again.');
   }
 });
 
@@ -692,13 +724,13 @@ elements.unreadTabToggle.addEventListener('change', async event => {
 elements.volumeSlider.addEventListener('input', event => {
   const percent = Number(event.target.value);
   currentSettings.volume = clampVolume(percent / 100);
-  elements.volumeValue.textContent = `Volume: ${percent}%`;
+  elements.volumeValue.textContent = t('Volume: {n}%', { n: percent });
   elements.volumeThumb.style.left = `${percent}%`;
 });
 elements.volumeSlider.addEventListener('change', () => saveSettings('Volume saved.'));
 elements.soundSelect.addEventListener('change', async event => {
   currentSettings.selectedSound = event.target.value;
-  await saveSettings(`${event.target.selectedOptions[0].textContent} is ready.`);
+  await saveSettings(t('{sound} is ready.', { sound: event.target.selectedOptions[0].textContent }));
 });
 
 async function testSound(tabId) {
@@ -706,7 +738,7 @@ async function testSound(tabId) {
   soundTestInFlight = true;
   const label = elements.testSound.textContent;
   elements.testSound.disabled = true;
-  elements.testSound.textContent = 'Playing…';
+  elements.testSound.textContent = t('Playing…');
   let failed = null;
   try {
     if (!tabId) {
@@ -745,7 +777,7 @@ elements.testSound.addEventListener('click', () => testSound());
 elements.viewMilestones.addEventListener('click', () => {
   const expanded = elements.viewMilestones.getAttribute('aria-expanded') !== 'true';
   elements.viewMilestones.setAttribute('aria-expanded', String(expanded));
-  elements.viewMilestones.textContent = expanded ? 'Show less' : 'View all';
+  elements.viewMilestones.textContent = t(expanded ? 'Show less' : 'View all');
   elements.milestoneList.classList.toggle('hidden', !expanded);
 });
 
@@ -789,7 +821,8 @@ elements.confirmDelete.addEventListener('click', async () => {
     if (!response?.success) {
       throw new Error(response?.error || 'The background could not delete the local data.');
     }
-    await Promise.all([loadSettings(), loadMetricsAndRender(), refreshHealth()]);
+    await loadSettings();
+    await Promise.all([loadMetricsAndRender(), refreshHealth()]);
     elements.deleteConfirm.classList.add('hidden');
     elements.deleteStats.classList.remove('hidden');
     elements.deleteStats.focus();
@@ -816,10 +849,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 async function init() {
-  buildSoundOptions();
   showTab('stats');
   try {
-    await Promise.all([loadSettings(), loadMetricsAndRender(), loadDiagnosis()]);
+    await loadSettings();
+    await Promise.all([loadMetricsAndRender(), loadDiagnosis()]);
     await refreshHealth();
   } catch (error) {
     console.error('Chat Dinger: Popup setup failed.', error);

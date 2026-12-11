@@ -30,6 +30,7 @@ async function harness(t, initial, soundResult = { success: true, audioStarted: 
   };
   window.eval(readFileSync('shared.js', 'utf8'));
   window.eval(readFileSync('metrics.js', 'utf8'));
+  window.eval(readFileSync('i18n.js', 'utf8'));
   window.eval(readFileSync('diagnostics.js', 'utf8'));
   window.eval(readFileSync('popup.js', 'utf8'));
   await new Promise(resolve => setTimeout(resolve, 10));
@@ -362,4 +363,25 @@ test('advanced tools are grouped and server rules are collapsed until requested'
   toggle.click();
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
   assert.ok(h.element('server-selectors').classList.contains('hidden'));
+});
+
+test('language is English by default and switches to Chinese without translating diagnostic data', async t => {
+  const h = await harness(t, { success: true, monitoring: true });
+  assert.equal(h.window.document.documentElement.lang, 'en');
+  const stored = {};
+  h.window.chrome.storage.local.set = async value => Object.assign(stored, value);
+  const select = h.element('ui-language');
+  select.value = 'zh-CN';
+  select.dispatchEvent(new h.window.Event('change'));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(stored.uiLanguage, 'zh-CN');
+  assert.equal(h.window.document.documentElement.lang, 'zh-CN');
+  assert.equal(h.element('tab-settings-btn').textContent, '设置');
+  assert.equal(h.element('diagnose-primary').textContent, '开始诊断');
+  assert.equal(h.element('view-server-selectors').textContent, '查看服务器规则');
+  select.value = 'en';
+  select.dispatchEvent(new h.window.Event('change'));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(h.element('tab-settings-btn').textContent, 'settings');
+  assert.equal(h.element('diagnose-primary').textContent, 'Start diagnosis');
 });

@@ -13,6 +13,7 @@ if command -v zip >/dev/null 2>&1; then
     manifest.json \
     shared.js \
     metrics.js \
+    i18n.js \
     detector.js \
     diagnostics.js \
     background.js \
@@ -55,6 +56,7 @@ entries = [
     'manifest.json',
     'shared.js',
     'metrics.js',
+    'i18n.js',
     'detector.js',
     'diagnostics.js',
     'background.js',
