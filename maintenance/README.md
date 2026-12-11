@@ -1,76 +1,86 @@
-# Chat Dinger Agent 维护指南
+# Maintenance and troubleshooting
 
-## 架构与约束
+This guide is for maintainers and support agents. Start with evidence, prefer a small compatible fix, and do not require DevTools for ordinary diagnosis.
 
-Fork 基于 upstream GitHub 2.0.31（f32857ae），2.0.36 是本 Fork 版本号，不代表合入商店 2.0.32 未公开的改动。
-`background.js` 每小时/失败恢复时刷新官方 https://chatdinger.com/selectors.json，写入 `customSelectors`。
-面板保存 `localMainButtonSelectors`，一行一条 CSS selector，最多 12 条，每条最多 240 字符；非法 CSS 不保存；空列表只清本地。
-`content.js` 合并本地、远程、内置规则，去重并传给 `detector.js`；自动恢复不得用原始远程结果覆盖合并结果；已有标签页通过 storage.onChanged 生效。全局 Reset 会清除本地规则。
-`shared.js` 负责状态识别；`detector.js` 负责开始、结束、取消、切换会话；`background.js/offscreen.js` 负责声音。不要将找不到按钮等同于生成完成。
+## Architecture and invariants
 
-## Plan A：用户向导（默认，先证据后修复）
+- `background.js` refreshes the existing server configuration at `https://chatdinger.com/selectors.json` on its established schedule and during failure recovery. The remote cache is `customSelectors`.
+- **Settings → Advanced: DOM selectors** stores supplemental CSS rules in `localMainButtonSelectors`: one per line, up to 12 entries and 240 characters per entry. Invalid CSS is rejected, duplicates are removed, and an empty saved list removes only local additions. The default list is empty; no incident-specific selector is preinstalled. The server view is read-only and collapsed by default.
+- `content.js` merges local, server, and built-in rules, then passes the effective list to `detector.js`. Storage changes reach open tabs. Recovery must not replace the effective list with the raw remote configuration, including when a local edit occurs during a refresh.
+- `shared.js` classifies controls, `detector.js` tracks response lifecycle and cancellation, and `background.js/offscreen.js` handle notification playback. Missing controls do not establish that a response has ended.
+- `diagnostics.js` is an opt-in observer, not a second detection state machine. It must not change completion criteria or initiate repair.
+- `i18n.js` localizes extension-owned interface text. The local `uiLanguage` preference defaults to English; Simplified Chinese is optional. Do not translate CSS selectors, DOM labels, error codes, storage values, report schema or the English agent instruction. Static UI text uses explicit data-i18n markers; dynamic UI text uses the same translation helper.
 
-用户只需要打开**有问题的 GPT 标签页** → 点击扩展首页的 **Start diagnosis** → 关闭弹窗、在同一个标签页正常发送一条能复现故障的消息 → 等网页自然完成 → 再打开扩展，选择是否听到声音（可选）→ **Finish & copy report** → 将报告粘贴给 Agent。不需要 F12、不需要 tab ID、不需要手动抓 DOM。可在新建或已有对话中测试；后台响铃问题可正常切换标签页。扩展以临时 session storage 记住测试标签页，其他标签页打开弹窗也可结束并复制原录制，或点击 Open test chat 返回。不要中途刷新、关闭测试标签或主动 Retry connection；自动恢复保留原行为。若需要重复导出，点击 Copy report again；Discard 清除本轮报告；Start a new diagnosis 开新轮次。
+## Plan A: guided diagnosis (default)
 
-诊断是按标签页、仅用户主动开启的内存会话，关闭弹窗不停止；无录制时不安装诊断观察器或定时器。45 分钟自动结束，保留首 8 个及最近的变化采样（总计最多 48，记录丢弃数），每秒兜底采样，DOM 变化节流补采样；后台定时器可能被浏览器限频，不能保证捕获极短变化。结束后保留报告供重新复制，页面刷新/关闭则丢失。录制不主动请求服务器、不发送报告、不修改选择器、不改变通知状态机；现有自动恢复/可选错误报告仍按原设置运行。
+1. Open the affected ChatGPT tab. In the extension popup, open **Settings → Advanced: DOM selectors → Start diagnosis**.
+2. Close the popup and send one message that reproduces the problem. Wait until the response naturally finishes; switching tabs is fine. Do not refresh, close the test tab, or manually retry the connection during this recording. Automatic recovery remains enabled.
+3. Reopen the extension. An active or finished recording opens the advanced section automatically, even from another browser tab. **Open test chat** returns to the original tab if needed.
+4. Optionally select whether you heard the ding. Click **Finish & copy report** and paste the report into your support conversation. **Save full JSON** exports the complete retained recording, **Copy report again** repeats the export, **Discard** clears the recording, and **Start a new diagnosis** starts another test.
 
-报告 format 3 包含本地/服务器/内置 selector 列表（selectorSets 去重，每个样本用 selectorSet 索引关联；dom.matches 数组按该配置的顺序排列）与每阶段匹配数、候选控件的有限属性、状态信号、配置指纹、声音事件及用户听感。候选控件独立于已配置 selector 捕获；未知 label/id 做脱敏，占位符不代表实际属性值；不采集聊天文本、输入值、URL、Cookie、Token 或整页 HTML。自定义 selector 是用户提供的配置，分享前检查其中没有私人字符串。报告仅手动复制或保存文件，不自动上传。
+A recording belongs to one test tab, survives closing the popup, and lives in page memory. It is lost when the page is refreshed or closed. A temporary numeric tab ID in extension session storage lets another popup find the original recording; it is not a conversation identifier. Recording stops after 45 minutes (subject to browser scheduling), and no diagnostic observer or polling timer runs when recording is inactive. The recorder does not upload data or make network requests. Existing remote refresh and optional upstream error reporting remain independent.
 
-Agent 优先分析单份报告：开始/中途/结束的样本、配置指纹是否变化、`globalControls/scopedControls`、匹配数、`buttonState`、`busy/idle/tracked`、`response_start/response_end`、`sound.events` 与用户听感。报告的 detector.traceStartedAt 可将 events.ms 对齐到 startedAt；最终声音和检测事件按本轮开始时间过滤。不能把不同标签页/不同轮次混当一次，也不能把被截断/未采到的信号视为不存在。若能通过补充面板 selector 修复，则给出精确规则和复验步骤，无需改代码。若没有录到必要证据，再执行 Plan B。
+### Report format and interpretation
 
-### 长 Thinking / 中途恢复：异常优先记录
+The format 3 report includes source selector sets, matched and visible counts, filtered candidate-control attributes, detector signals and health, selector revisions, timeline, checkpoints, and sound outcomes. Candidate discovery is independent of the effective selector list so a missed button can still be found. `selectorSets` deduplicates lists; `samples[].selectorSet` and checkpoint frames reference their array index. Each `dom.matches` array follows the corresponding source rule order; each pair is [matched, visible].
 
-诊断期间自动记录 detector 的 trace 转换事件，不要求用户在故障发生时点任何按钮。不改变检测状态机或自动恢复策略。特别关注：
+The export includes a configurable `project` (default `rumblelab/chatdinger`) and a fixed English `instruction`. Change the project in the advanced section; saving a blank name restores the default. It is a single-line value limited to 120 characters and stored locally as `diagnosticProject`. It is not sent by automatic error reports or selector requests. A pasted report or attached JSON is sufficient to start the investigation. The original **Copy diagnostics** snapshot also includes this metadata.
 
-| checkpoint.kind | 含义 |
-|---|---|
-| controls_gap | 已跟踪的回答，生成和空闲信号均消失；可能是控制丢失或页面阶段切换，不等同于真实故障已证实 |
-| controls_restored | 生成/空闲信号重新出现，结合 response_end 判断是否真正完成 |
-| tracking_ended_during_gap / tracking_reset | 跟踪丢失或重置；检查会话切换、取消及恢复 |
-| detection_failure | 检测器报告 controls_missing / generation_unconfirmed / generation_stalled 等代码 |
-| selector_update / selector_refresh_failed | 配置合并或恢复请求失败；比对更新前后的 selectorRevision 和来源数量，不能把未改变指纹的刷新视为规则变更 |
-| audio_failure / capture_failed | 音频回执异常或诊断采样失败 |
+Analyze the recording from start through completion. Inspect `globalControls/scopedControls`, per-source match counts, `buttonState`, `busy/idle/tracked`, `response_start/response_end`, `sound.events`, and the user's `heardSound` observation. Timeline `ms` is relative to the recording's `startedAt`; `detectorMs` and final detector event `ms` are relative to `detector.traceStartedAt`. Final detector and sound events are filtered to the recording interval. Do not combine different recordings or tabs as if they were the same test. A successful audio start is not proof that the sound played to completion or was audible.
 
-每个 checkpoint 保存精确触发事件、上一份采样 before、随后采到的 after。后者是事件之后的真实 DOM 采样，不保证等于发生瞬间（浏览器后台限频或短暂 DOM 变化可能错过）。即使普通样本淘汰，独立保留 checkpoint。timeline 保留前 24 条及最近事件，最多 160 条；checkpoint 前 6 个及最近事件，最多 16 个；普通样本仍最多 48。三种淘汰分别以 droppedEvents / droppedCheckpoints / droppedSamples 报告，不能将计数非零后的未记录事件视为从未发生。timeline.ms 相对于本轮 startedAt，detectorMs 相对于 detector.traceStartedAt。
+### Long responses and transient failures
 
-分析历史的“255 秒控件消失、最后仍响铃”时：先找 controls_gap，检查事件 globalControls/scopedControls 和 before/after 的 dom.matches、候选控件及 selectorRevision；再检查 selector_refresh_start/result、selector_update 与 controls_restored 的先后顺序；最后检查 response_end、sound started、用户 heardSound。如果控件先丢失、之后才刷新配置，不能反推刷新是最初原因。若配置指纹不变但候选按钮/匹配数改变，更支持 DOM 或作用域变化；若候选控件仍在且匹配但状态无法识别，检查 shared.js。证据不足时明确标注，不要直接修复。
+The recorder captures detector transitions directly and separately samples candidate DOM controls. Checkpoints retain an exact triggering event plus the previous sample (`before`) and the next available sample (`after`). A DOM sample can lag the event due to browser scheduling; brief changes may be missed. Do not infer the exact DOM at the event time from the next sample alone.
 
-### 报告大小及交付
+| Checkpoint | Meaning |
+| --- | --- |
+| `controls_gap` | A tracked response has neither busy nor idle signals; may be a temporary interface transition, not necessarily a failure. |
+| `controls_restored` | Busy or idle evidence returned; inspect response_end before concluding completion. |
+| `tracking_ended_during_gap`, `tracking_reset` | Tracking ended or reset; inspect cancellation and navigation. |
+| `detection_failure` | A detector health code, such as controls_missing, generation_unconfirmed, or generation_stalled. |
+| `selector_update`, `selector_refresh_failed` | Rules were reapplied or a recovery request failed; compare fingerprints to establish an actual rule change. |
+| `audio_failure`, `capture_failed` | Audio request failure or diagnostic capture failure. |
 
-- 导出的 JSON 顶层先放 `project`（默认 `Sam9965/chatdinger`，Settings → Diagnostics → Project name for AI diagnosis 可修改，保存空值恢复默认）和固定英文 `instruction`（要求参照项目维护指南分析诊断结果并给出可能原因与修复建议）。直接粘贴报告或附上完整文件即可，无需再手写提示词。原 format 3 数据字段保持不变；旧 Copy diagnostics 快照也附上这两个字段。
-- 项目名仅保存在本地 `diagnosticProject`，不用于远程请求；限制 120 字符、单行。完整、压缩及最小摘要均保留项目名和指令，且计入复制字节预算。
+Ordinary samples retain the first eight and most recent changes (48 total), the timeline retains the first 24 and most recent events (160 total), and checkpoints retain the first six and most recent entries (16 total). `droppedSamples`, `droppedEvents`, and `droppedCheckpoints` disclose recording-stage eviction. Background timers may be throttled; absent observations are not proof that a transition did not occur.
 
-- Finish & copy report 优先复制完整报告；超过 48 KiB（49152 UTF-8 字节，产品自行设定的保守预算，不是操作系统或聊天平台的固定剪贴板上限）时自动生成合法 JSON 摘要。
-- 摘要优先保留 checkpoint、关键 trace（开始/结束、重试、声音、配置变更）、异常前后 DOM 和引用的 selectorSets，再补充普通样本。export.mode=compact；export.omittedSamples / omittedEvents / omittedCheckpoints / omittedCheckpointFrames 是复制阶段的额外省略数量，与采样阶段 dropped* 区分。summaryOnly 标识只保留状态摘要的帧；selectorSets 可能包含 null 占位以保留原始索引；不允许截断 JSON 字符串或把省略的字段当成 false。
-- Save full JSON 直接保存完整的已保留录制（仍受录制阶段的有限容量约束），用户可把 .json 文件作为附件交给 Agent；剪贴板或聊天输入框仍无法粘贴时，优先使用文件。无需执行第二次复现。
-- Agent 收到摘要先判断现有证据是否足够；若需要被省略的 DOM 或事件，要求用户点击 Save full JSON，而不是立即启动 F12 Plan B。下载文件、复制报告均须由用户主动操作。
+For a control gap followed by recovery, compare the before/after DOM and match counts, selector revisions, recovery request start/result, selector updates and restored controls in chronological order. A refresh occurring after a gap cannot establish that the refresh caused the initial gap. An unchanged fingerprint plus changing candidates supports DOM or scope changes; a matched but misclassified button suggests state classification. Report the strength of the evidence instead of assuming a cause. A delayed response_end with prompt audio start may indicate delayed completion-confirmation scheduling; concurrent sound replacement is a separate audio issue. This change does not alter either behavior.
 
-## Plan B：开发者手动诊断（仅当 Plan A 无法定位）
+### Export and privacy
 
-1. 点击 Test：若无声，检查音频；若正常，继续检测状态排查。确认 Alerts 和 Active-tab dings。
-2. 打开受影响 GPT 标签页，面板 Settings → Diagnostics → Copy diagnostics。选择器配置见 Advanced: DOM selectors。
-3. 如需指定后台标签，打开 chrome://extensions/ → 开发者模式 → Chat Dinger Service Worker → Console，运行 [collect-extension-diagnostics.js](collect-extension-diagnostics.js)（填入正确 tab ID；未填写只列 ID）。不执行修复、不刷新配置。
-4. 新建或已有对话发送长 Thinking 问题，记录是否响铃；保留同一个 tab ID。读取完成后的诊断。若仍缺信息，在发送前/生成中/完成后三次运行 [inspect-selector-matches.js](inspect-selector-matches.js)：GPT 页 F12 Console 的执行环境选择 Chat Dinger，不是默认 top。另可使用 upstream `scripts/capture-chatgpt-controls.js`；生成期间用 Ctrl+Shift+C 选择实际停止按钮，然后在 Console 执行 `copy(($0.closest('button, [role="button"]') || $0).outerHTML)`。若按钮不在输入框也要记录。提交前检查输出，删除任何私人属性；禁止复制消息正文、页面 HTML、URL、Cookie 或 Token。
-5. 对比与 Plan A 相同的证据；必要时增加特定阶段采样。仅在证据明确后改代码。
+- **Finish & copy report** copies the full JSON if it fits a 48 KiB (49,152 UTF-8 bytes) application budget, otherwise a valid JSON summary. This is a conservative product limit, not a platform clipboard guarantee.
+- The summary prioritizes checkpoints, key lifecycle/recovery/audio events, before/after DOM and referenced selector sets, then ordinary samples. `export.mode` and `omittedSamples/omittedEvents/omittedCheckpoints/omittedCheckpointFrames` disclose export omissions separately from recording eviction. `summaryOnly` marks abbreviated frames. Null selector-set slots preserve original indices. Project and instruction metadata count toward the budget and are retained.
+- Use **Save full JSON** to attach all retained evidence if a summary is insufficient or pasting fails. Do not ask the user to reproduce the same problem again merely to obtain the larger report.
+- Reports do not read chat text, inputs, URLs, conversation IDs, cookies or tokens. Attribute filtering is not a guarantee of anonymity; users must review their custom selectors, project name, and report before sharing. All guided exports require explicit user action.
 
-| 证据 | 修复入口 |
-|---|---|
-| 找不到控件 / generation_unconfirmed | 先补面板 selector，验证匹配实际控件 |
-| 匹配但 isGenerating 错误 | shared.js 状态分类 |
-| 开始后 controls_missing 或没有 response_end | detector.js，检查各阶段 DOM；不能直接将缺失视为完成 |
-| response_end 有但无 requested/started | content/background/offscreen，检查主动静音与音频 |
-| 配置保存后恢复丢失 | 检查独立 storage key、storage change 和 recovery 调用链 |
+## Plan B: manual diagnosis (only when Plan A is insufficient)
 
-## 已知 2026-12-10 中文界面案例
+1. If sound is missing, use the existing **Test** control. Check Alerts and active-tab sound settings.
+2. In Settings, **Diagnostics → Copy diagnostics** captures recent detector and audio events without starting a recording.
+3. For an explicit tab ID, use `chrome://extensions/` → Developer mode → Chat Dinger service worker → Console. Run [collect-extension-diagnostics.js](collect-extension-diagnostics.js). A null ID lists tab IDs; insert the test ID and rerun. The script does not change settings or refresh selectors.
+4. If DOM evidence is still missing, open ChatGPT DevTools Console and select the Chat Dinger execution context (not the default top context). Run [inspect-selector-matches.js](inspect-selector-matches.js) before sending, during generation or tool transitions, and after completion. For targeted inspection, use the existing `scripts/capture-chatgpt-controls.js` or select the actual control in Elements and inspect its nearest button attributes. Do not share full page HTML or conversation content. Inspect and redact user-specific attribute values before sharing.
+5. Keep the same tab and reproduce one response; compare the same evidence as in Plan A.
 
-停止按钮只有 aria-label="停止"、size-token-button-composer、bg-neutral-solid 等属性，无旧 id/data-testid；旧选择器在生成期间匹配 0。shared.js 已识别 stop-label。面板追加 `button[aria-label="停止"]` 实际验证能识别开始/结束并响铃；本 Fork 内置更窄的 `button.size-token-button-composer[aria-label="停止"]`，避免把无关的中文停止控件当作生成。面板可以追加更宽的规则，但必须验证误报。
-另一次长响应在约 255 秒后控件消失，发生三次 controls_missing，约 603 秒后响铃；无法仅凭日志判定是远程覆盖还是 DOM 切换。不要声称已解决该问题；用三阶段/多阶段采样验证。
-注意旧版的 selectorRevision 回到原值可能是服务器覆盖的线索，不能仅凭它证明覆盖发生时间。
+| Evidence | Likely investigation area |
+| --- | --- |
+| No matching controls / generation_unconfirmed | Local selector coverage and actual DOM. |
+| Matching control, wrong generating classification | `shared.js`. |
+| controls_missing after start / no response_end | `detector.js` and the response lifecycle; do not treat disappearance as completion. |
+| response_end without requested/started sound | Content/background/offscreen path, audio and intentional suppression. |
+| Local addition disappears during recovery | Storage keys and the effective-rule application path. |
 
-## 验收
+A known example is a localized Stop button with a changed composer class and no old ID or test ID. The classifier already recognizes the localized label, but the original selectors may not find it. Provide a narrow, verified CSS rule for the local field first; do not ship a user-specific workaround as a default. A single successful long-response recording confirms that case, not universal compatibility across all tabs and transitions.
 
-- `npm ci` / `npm run check` / `npm run package`；本地规则不被远程刷新或恢复覆盖，非法/空值、重复规则、重载持久化、清除本地、全局 reset。
-- Chrome 加载未打包 Fork，禁用原版，分别验证新建/已有对话、中文停止控件、长 Thinking 与工具调用、后台标签页、手动停止不误响、只响一次。服务端自动刷新后重复测试。不可将 jsdom 测试当作浏览器证据。
-- 向导验收：未启动无额外录制，开始后关闭/重开弹窗，自动捕获未匹配控制、配置更新及长回复变化；结束复制/手动复制兜底/再次复制/丢弃/超时；新建对话和后台标签；无聊天文本，无自动上传；与正常通知互不干扰。额外验证：中途控件丢失后经历大量普通采样和 trace，关键 checkpoint 仍在；短暂 gap 的精确事件保留；大体积含中文/emoji 报告按 UTF-8 字节预算压缩，合法 JSON、明确省略数量，完整文件可导出且报告内容不变。
-- 若需要更新上游，先比较变更与测试，保留独立配置；无需新建自己的配置服务器。
-- 分支/提交中记录 SHA、测试命令与结果、实际未验证项，优先小范围修复，不重写状态机。
+## Contribution and verification
+
+Follow the repository README and CI: `npm ci`, `npm run check`, and `npm run package`. Keep permissions, remote endpoints, telemetry defaults, and dependencies unchanged unless separately justified. Keep release version changes and unrelated packaging or audio refactors out of a feature PR. Test both supported languages and fall back to English for unknown preferences. Review any new translation for accessibility labels, dynamic messages and unchanged machine-readable data.
+
+Before proposing changes upstream, run the unpacked extension in Chrome with the original extension disabled. Check:
+
+- Empty local rules preserve the default detector; save valid rules, reject invalid ones, deduplicate, clear, reopen and reset. Verify local rules survive automatic server refresh and an in-flight recovery.
+- English is the default; Chinese persists across reopening and switches back. Check popup, setup page, metrics, and desktop notification text.
+- The advanced section and server list are collapsed until requested; an active recording reopens the advanced section. Selector data and diagnostic output are not translated.
+- New and existing chats, long responses, tool transitions, background tabs, cancellation, and multiple parallel chats; an ordinary completion should notify once.
+- Guided capture of unmatched controls, transient control gaps and recovery; verify bounds and omission counts, compact UTF-8 JSON, file export, clipboard failure, repeated copy, discard, expiration, and no new capture while inactive.
+- Review generated reports for privacy, compare actual behavior with source and test results, and record the exact revision and test commands. Automated or synthetic tests are not a substitute for real-browser evidence.
+
+If a defect is unrelated to the change, document it as a separate follow-up rather than expanding the PR.

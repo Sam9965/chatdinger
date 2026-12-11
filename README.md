@@ -1,13 +1,3 @@
-## Fork: guided diagnosis and persistent selector supplements
-
-**Alerts not working?** Open the affected ChatGPT tab, click the extension and **Start diagnosis**, close the popup and send one reply. When the page finishes, reopen the extension (even on another tab; it remembers the original test tab), optionally mark whether you heard a ding, then click **Finish & copy report** and paste it into your support conversation. No DevTools required. Recording stays in the tab's memory and is lost on refresh/close; nothing is automatically uploaded by the recorder. The recorder automatically preserves transient control-loss and recovery checkpoints. Oversized reports are automatically summarized into valid JSON under a 48 KiB UTF-8 clipboard budget; **Save full JSON** exports the complete retained recording for attachment. Copied and saved reports include an English AI diagnosis instruction and a project name (default `Sam9965/chatdinger`, configurable under Settings → Diagnostics). Paste the report directly into your AI support chat without typing a separate prompt. See [Plan A / Plan B](maintenance/README.md).
-
-This fork adds an Advanced: DOM selectors panel under Settings. Enter one CSS selector per line and save; server updates continue independently. Clear the local field and save to remove only local additions. The built-in rules also recognize the reported Chinese Stop composer control.
-
-To try the fork: download or clone the chosen branch, open `chrome://extensions/`, enable Developer mode, disable the original extension, and Load unpacked from the directory containing `manifest.json`. This is a separate installation; settings and stats may not transfer. Before merging or packaging changes, run `npm ci` and `npm run check`. See [Agent maintenance guide](maintenance/README.md) for diagnosis, scripts, and real Chrome checks.
-
----
-
 # Chat Dinger 🔔
 
 Chat Dinger gives you a sound alert when ChatGPT finishes a response or image. Switch tabs and return when your result is ready.
@@ -87,6 +77,14 @@ The detector does not read chat text or intercept ChatGPT network requests.
 Read [SELECTOR_UPDATES.md](SELECTOR_UPDATES.md) for selector repairs.
 Read [the alert service guide](services/health-alerts/README.md) for owner email alerts.
 The alert service is separate from the website and requires deployment.
+
+### Advanced selectors and diagnostics
+
+If ChatGPT changes its interface, open **Settings → Advanced: DOM selectors**. Add one CSS selector per line and save. Local additions are merged with server and built-in rules; a server refresh never replaces the local list. Leave the local list empty for the original default behavior. **View server rules** expands a read-only view of the current server cache.
+
+To investigate a missed alert, open the affected ChatGPT tab, start diagnosis from the same advanced section, reproduce one reply, and reopen the extension. It remembers the test tab while recording. Mark whether you heard the sound, then select **Finish & copy report**. Paste the report into an AI support conversation, or use **Save full JSON** to attach the retained evidence. Nothing is automatically uploaded by the recorder. For more details and a manual fallback, see [Maintenance and troubleshooting](maintenance/README.md).
+
+The interface supports English (default) and Simplified Chinese. Select **Language** in Settings. Selector syntax, machine-readable diagnostic fields, and the English diagnostic instruction remain unchanged.
 
 ## Install from source
 

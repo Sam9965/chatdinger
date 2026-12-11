@@ -234,7 +234,7 @@ function makeHarness(options = {}) {
   });
 
   vm.runInContext(sharedSource, context, { filename: 'shared.js' });
-  vm.runInContext(readFileSync('i18n.js', 'utf8'), context, { filename: 'i18n.js' });
+  vm.runInContext(readFileSync(join(__dirname, '..', 'i18n.js'), 'utf8'), context, { filename: 'i18n.js' });
   vm.runInContext(backgroundSource, context, { filename: 'background.js' });
 
   async function dispatch(message, sender) {
