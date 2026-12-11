@@ -103,3 +103,40 @@ test('checkpoint budget is bounded with explicit omissions', () => {
   assert.equal(report.checkpoints[0].event.attempts, 0);
   assert.equal(report.checkpoints.at(-1).event.attempts, 39);
 });
+
+test('clipboard compaction preserves exception evidence and valid UTF-8 JSON with explicit omissions', () => {
+  const { prepareClipboardReport, utf8Bytes, CLIPBOARD_LIMIT } = require('../diagnostics.js');
+  const selectors = { local: ['button[aria-label="停止"]'], server: [], builtIn: [] };
+  const makeFrame = (ms, size = 1800) => ({ ms, selectorSet: 0,
+    status: { code: 'controls_missing', selectorRevision: 'old' },
+    signals: { tracked: true, busy: false, idle: false, buttonState: 'invalid-element' },
+    detectorControls: { globalControls: 0, scopedControls: 0 },
+    dom: { controls: [{ label: '停止', iconPath: '中'.repeat(size) }], matches: { local: [[0,0]] } } });
+  const frames = Array.from({ length: 48 }, (_, index) => makeFrame(index));
+  const report = { format: 3, extensionVersion: '2.0.35', phase: 'finished', heardSound: 'heard',
+    samples: frames, selectorSets: [selectors], timeline: [{ event: 'response_start', ms: 1 },
+      { event: 'health', code: 'controls_missing', ms: 25 }, { event: 'response_end', ms: 47 },
+      { event: 'sound', outcome: 'started', ms: 48 }],
+    checkpoints: [{ kind: 'controls_gap', event: { event: 'signals', globalControls: 0, ms: 25 },
+      before: frames[24], after: frames[25] }], droppedSamples: 100 };
+  const result = prepareClipboardReport(report);
+  const out = JSON.parse(result.text);
+  assert.equal(result.compact, true);
+  assert.ok(utf8Bytes(result.text) <= CLIPBOARD_LIMIT);
+  assert.equal(utf8Bytes('停止😀'), 10);
+  assert.equal(out.checkpoints[0].kind, 'controls_gap');
+  assert.equal(out.checkpoints[0].event.globalControls, 0);
+  assert.equal(out.checkpoints[0].after.dom.controls[0].label, '停止');
+  assert.equal(out.selectorSets[out.checkpoints[0].after.selectorSet].local[0], selectors.local[0]);
+  assert.ok(out.timeline.some(e => e.event === 'response_end'));
+  assert.ok(out.timeline.some(e => e.outcome === 'started'));
+  assert.ok(out.export.omittedSamples > 0);
+  assert.equal(out.droppedSamples, 100);
+  assert.equal(report.samples.length, 48);
+  const tiny = prepareClipboardReport(report, 1024);
+  assert.ok(utf8Bytes(tiny.text) <= 1024);
+  assert.equal(JSON.parse(tiny.text).checkpoints[0].kind, 'controls_gap');
+  const small = { format: 3, samples: [] };
+  assert.deepEqual(JSON.parse(prepareClipboardReport(small).text), small);
+  assert.equal(prepareClipboardReport(small).compact, false);
+});

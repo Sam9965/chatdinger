@@ -223,5 +223,141 @@
     return { start, status, finish, discard, noteEvent };
   }
 
-  return Object.freeze({ createSession, captureControls, MAX_MS, MAX_SAMPLES, MAX_EVENTS, MAX_CHECKPOINTS });
+  // Application-level limit, not a claim about the OS clipboard capacity.
+  const CLIPBOARD_LIMIT = 48 * 1024;
+  function utf8Bytes(text) {
+    let count = 0;
+    for (const char of text) {
+      const code = char.codePointAt(0);
+      count += code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4;
+    }
+    return count;
+  }
+
+  function frameSummary(frame) {
+    if (!frame) return null;
+    const { status, signals, detectorControls } = frame;
+    return { summaryOnly: true, ms: frame.ms, code: status?.code,
+      selectorRevision: status?.selectorRevision, buttonState: signals?.buttonState,
+      tracked: signals?.tracked, busy: signals?.busy, idle: signals?.idle,
+      globalControls: detectorControls?.globalControls, scopedControls: detectorControls?.scopedControls,
+      error: frame.error };
+  }
+
+  function prepareClipboardReport(report, limit = CLIPBOARD_LIMIT) {
+    if (!Number.isSafeInteger(limit) || limit < 1024) throw new RangeError('Invalid clipboard budget');
+    const full = JSON.stringify(report);
+    const fullBytes = utf8Bytes(full);
+    if (fullBytes <= limit) return { text: full, compact: false, fullBytes, clipboardBytes: fullBytes };
+    const { samples = [], timeline = [], checkpoints = [], selectorSets = [], finalEvidence } = report;
+    const frameCount = checkpoints.reduce((count, point) => count + Number(!!point.before) + Number(!!point.after), 0);
+    const compact = {
+      format: report.format, extensionVersion: report.extensionVersion, phase: report.phase,
+      startedAt: report.startedAt, endedAt: report.endedAt, reason: report.reason, heardSound: report.heardSound,
+      droppedSamples: report.droppedSamples, droppedEvents: report.droppedEvents, droppedCheckpoints: report.droppedCheckpoints,
+      export: { mode: 'compact', fullBytes, limitBytes: limit, omittedSamples: samples.length,
+        omittedEvents: timeline.length, omittedCheckpoints: checkpoints.length, omittedCheckpointFrames: frameCount },
+      finalEvidence: finalEvidence ? {
+        status: finalEvidence.status, sound: finalEvidence.sound,
+        detector: finalEvidence.detector ? { build: finalEvidence.detector.build,
+          traceStartedAt: finalEvidence.detector.traceStartedAt, signals: finalEvidence.detector.signals,
+          controls: finalEvidence.detector.controls } : null,
+        error: finalEvidence.error
+      } : null,
+      checkpoints: [], timeline: [], samples: [], selectorSets: []
+    };
+    const fits = () => utf8Bytes(JSON.stringify(compact)) <= limit;
+    // The full JSON remains available separately. Never cut a JSON string
+    // mid-character or silently drop evidence; counts describe every omission.
+    if (!fits()) {
+      compact.finalEvidence = { status: { state: finalEvidence?.status?.state, code: finalEvidence?.status?.code },
+        sound: { failed: finalEvidence?.sound?.failed } };
+    }
+    if (!fits()) compact.finalEvidence = null;
+
+    function tryAppend(array, value, counter) {
+      array.push(value);
+      compact.export[counter]--;
+      if (fits()) return true;
+      array.pop();
+      compact.export[counter]++;
+      return false;
+    }
+
+    // Preserve failure metadata before spending space on any verbose DOM.
+    const retained = [];
+    for (const point of checkpoints) {
+      const summary = { kind: point.kind, event: point.event,
+        before: frameSummary(point.before), after: frameSummary(point.after) };
+      if (tryAppend(compact.checkpoints, summary, 'omittedCheckpoints')) retained.push([point, summary]);
+      else {
+        const minimal = { kind: point.kind, event: point.event, beforeMs: point.before?.ms, afterMs: point.after?.ms };
+        if (tryAppend(compact.checkpoints, minimal, 'omittedCheckpoints')) retained.push([point, minimal]);
+      }
+    }
+
+    const included = new Set();
+    function includeEvent(index) {
+      if (included.has(index)) return;
+      if (tryAppend(compact.timeline, timeline[index], 'omittedEvents')) included.add(index);
+    }
+    // Ensure starts/ends, sound and recovery events are present even when
+    // the normal trace is very long.
+    timeline.forEach((entry, index) => {
+      if (['submission','response_start','response_end','sound','selector_update','selector_refresh_start','selector_refresh_result'].includes(entry.event)
+        || (entry.event === 'health' && entry.code) || (entry.event === 'reset' && entry.tracked)) includeEvent(index);
+    });
+
+    function includeFrame(frame, apply, undo, counter) {
+      if (!frame) return false;
+      const previousSets = compact.selectorSets.slice();
+      const index = frame.selectorSet;
+      if (Number.isInteger(index) && selectorSets[index]) compact.selectorSets[index] = selectorSets[index];
+      apply();
+      compact.export[counter]--;
+      if (fits()) return true;
+      undo();
+      compact.selectorSets = previousSets;
+      compact.export[counter]++;
+      return false;
+    }
+    // A missing-control sample is typically more useful than a healthy
+    // one. Include the first post-event DOM before the pre-event DOM.
+    for (const field of ['after','before']) {
+      for (const [point, summary] of retained) {
+        const old = summary[field];
+        includeFrame(point[field], () => { summary[field] = point[field]; },
+          () => { if (old === undefined) delete summary[field]; else summary[field] = old; },
+          'omittedCheckpointFrames');
+      }
+    }
+
+    const usedSamples = new Set();
+    function includeSample(index) {
+      if (usedSamples.has(index) || !samples[index]) return;
+      if (includeFrame(samples[index], () => compact.samples.push(samples[index]),
+        () => compact.samples.pop(), 'omittedSamples')) usedSamples.add(index);
+    }
+    includeSample(0);
+    includeSample(samples.length - 1);
+    // Fill remaining budget with exact trace events and recent DOM samples.
+    for (let i = timeline.length - 1; i >= 0; i--) includeEvent(i);
+    for (let i = samples.length - 2; i > 0; i--) includeSample(i);
+    compact.timeline.sort((a,b) => a.ms - b.ms);
+    compact.samples.sort((a,b) => a.ms - b.ms);
+    const text = JSON.stringify(compact);
+    if (utf8Bytes(text) > limit) {
+      // Defensive fallback for unusually small budgets or malformed metadata.
+      const minimal = JSON.stringify({ format: report.format, extensionVersion: report.extensionVersion,
+        export: { mode: 'summary_only', fullBytes, limitBytes: limit, omittedSamples: samples.length,
+          omittedEvents: timeline.length, omittedCheckpoints: checkpoints.length, omittedCheckpointFrames: frameCount },
+        heardSound: report.heardSound, reason: report.reason });
+      if (utf8Bytes(minimal) > limit) throw new RangeError('Clipboard metadata exceeds budget');
+      return { text: minimal, compact: true, fullBytes, clipboardBytes: utf8Bytes(minimal) };
+    }
+    return { text, compact: true, fullBytes, clipboardBytes: utf8Bytes(text) };
+  }
+
+  return Object.freeze({ createSession, captureControls, prepareClipboardReport, utf8Bytes,
+    CLIPBOARD_LIMIT, MAX_MS, MAX_SAMPLES, MAX_EVENTS, MAX_CHECKPOINTS });
 });

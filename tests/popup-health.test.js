@@ -30,6 +30,7 @@ async function harness(t, initial, soundResult = { success: true, audioStarted: 
   };
   window.eval(readFileSync('shared.js', 'utf8'));
   window.eval(readFileSync('metrics.js', 'utf8'));
+  window.eval(readFileSync('diagnostics.js', 'utf8'));
   window.eval(readFileSync('popup.js', 'utf8'));
   await new Promise(resolve => setTimeout(resolve, 10));
   return { window, messages, tabs, targets, sessionStore, element: id => window.document.getElementById(id), setStatus: value => { status = value; } };
@@ -277,4 +278,21 @@ test('a stale diagnostic tab pointer is cleared if the page no longer has a sess
   assert.equal(h.sessionStore.guidedDiagnosticTabId, undefined);
   assert.equal(h.element('diagnose-primary').textContent, 'Start diagnosis');
   assert.match(h.element('diagnose-guide').textContent, /Previous recording/);
+});
+
+test('guided popup copies compact JSON for an oversized report and offers full download', async t => {
+  const h = await harness(t, { success: true, monitoring: true }, undefined, { phase: 'recording' });
+  let copied;
+  Object.defineProperty(h.window.navigator, 'clipboard', { value: { writeText: async value => { copied = value; } } });
+  h.window.chrome.tabs.sendMessage = async () => ({ success: true, session: { phase: 'finished' },
+    report: { format: 3, phase: 'finished', samples: Array.from({length: 48}, (_, ms) => ({ ms, payload: '中'.repeat(3000) })),
+      checkpoints: [{ kind: 'controls_gap', event: { ms: 10, globalControls: 0 } }] } });
+  h.element('diagnose-primary').click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const out = JSON.parse(copied);
+  assert.equal(out.export.mode, 'compact');
+  assert.equal(out.checkpoints[0].kind, 'controls_gap');
+  assert.ok(Buffer.byteLength(copied, 'utf8') <= 48 * 1024);
+  assert.equal(h.element('diagnose-download').classList.contains('hidden'), false);
+  assert.match(h.element('diagnose-guide').textContent, /Save full JSON/);
 });

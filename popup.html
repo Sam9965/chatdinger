@@ -44,7 +44,10 @@
           <option value="not_heard">No</option>
         </select>
       </div>
-      <button id="diagnose-restart" class="text-button hidden" type="button">Start a new diagnosis</button>
+      <div class="diagnose-row">
+        <button id="diagnose-download" class="text-button hidden" type="button">Save full JSON</button>
+        <button id="diagnose-restart" class="text-button hidden" type="button">Start a new diagnosis</button>
+      </div>
       <textarea id="diagnose-report" class="hidden" rows="4" readonly aria-label="Guided diagnostic report"></textarea>
     </section>
 
@@ -130,6 +133,7 @@
   </div>
   <script src="shared.js"></script>
   <script src="metrics.js"></script>
+  <script src="diagnostics.js"></script>
   <script src="popup.js"></script>
   <script src="popup-review.js"></script>
 </body>

@@ -429,6 +429,7 @@ const diagnosis = {
   discard: document.getElementById('diagnose-discard'),
   returnToChat: document.getElementById('diagnose-return'),
   restart: document.getElementById('diagnose-restart'),
+  download: document.getElementById('diagnose-download'),
   guide: document.getElementById('diagnose-guide'),
   observation: document.getElementById('diagnose-observation'),
   heard: document.getElementById('diagnose-heard'),
@@ -465,14 +466,18 @@ function renderDiagnosis(session = { phase: 'idle' }) {
   diagnosis.observation.classList.toggle('hidden', !recording && !finished);
   diagnosis.discard.classList.toggle('hidden', !recording && !finished);
   diagnosis.restart.classList.toggle('hidden', !finished);
+  diagnosis.download.classList.toggle('hidden', !finished);
+  diagnosis.download.disabled = diagnosticBusy;
   diagnosis.returnToChat.classList.toggle('hidden', diagnosticTabId === null || diagnosticTabId === diagnosticActiveTabId || (!recording && !finished));
   diagnosis.discard.disabled = diagnosticBusy;
   diagnosis.restart.disabled = diagnosticBusy;
   diagnosis.heard.value = session.heardSound || 'unsure';
+  const checkpoints = session.checkpointCount || 0;
+  const evidenceNote = checkpoints ? ` Captured ${checkpoints} diagnostic checkpoints.` : '';
   diagnosis.guide.textContent = recording
-    ? (diagnosticTabId !== diagnosticActiveTabId
+    ? ((diagnosticTabId !== diagnosticActiveTabId
       ? 'Recording the original test chat. When that reply finishes, copy the report here or open the test chat.'
-      : 'Recording. Close this popup, send one reply, wait for it to finish, then reopen and copy. Do not refresh.')
+      : 'Recording. Close this popup, send one reply, wait for it to finish, then reopen and copy. Do not refresh.') + evidenceNote)
     : finished
       ? (session.reason === 'time_limit' ? 'Recording reached its time limit. Copy the report or start again.' : 'Report ready. Copy and paste it into your support chat. Review before sharing.')
       : 'Alerts not working? Record one reply and copy a diagnostic report. Nothing is uploaded by this recorder.';
@@ -519,10 +524,24 @@ async function loadDiagnosis() {
   }
 }
 
-async function runDiagnosis(action) {
+function downloadDiagnosticReport(report) {
+  const blob = new Blob([JSON.stringify(report)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'chat-dinger-diagnosis.json';
+  document.body.appendChild(link);
+  try { link.click(); }
+  finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+}
+
+async function runDiagnosis(action, exportMode = 'copy') {
   if (diagnosticBusy) return;
   diagnosticBusy = true;
-  diagnosis.primary.disabled = diagnosis.discard.disabled = diagnosis.restart.disabled = true;
+  diagnosis.primary.disabled = diagnosis.discard.disabled = diagnosis.restart.disabled = diagnosis.download.disabled = true;
   diagnosis.output.classList.add('hidden');
   try {
     const response = await diagnosticRequest(action, action === 'finishDiagnosticSession' ? diagnosis.heard.value : undefined);
@@ -533,29 +552,40 @@ async function runDiagnosis(action) {
         diagnosis.guide.textContent = 'No recording found. Start diagnosis and reproduce the problem in this same chat without refreshing.';
         return;
       }
-      const text = JSON.stringify({ extensionVersion: chrome.runtime.getManifest().version, ...response.report });
-      // Keep a visible report for inspection even when clipboard access succeeds.
-      diagnosis.output.value = text;
+      const report = { extensionVersion: chrome.runtime.getManifest().version, ...response.report };
+      if (exportMode === 'download') {
+        downloadDiagnosticReport(report);
+        diagnosis.guide.textContent = 'Full JSON download requested. Attach the file to your support chat.';
+        return;
+      }
+      const result = ChatDingerDiagnostics.prepareClipboardReport(report);
+      // A valid bounded JSON summary is preferable to a broken truncated string.
+      // The unabridged report is still available via Save full JSON.
+      diagnosis.output.value = result.text;
       diagnosis.output.classList.remove('hidden');
+      const sizeNote = result.compact
+        ? ' Compact report copied to fit the clipboard budget; use Save full JSON for all retained evidence.'
+        : ' Paste the report into your support chat.';
       try {
-        await navigator.clipboard.writeText(text);
-        diagnosis.guide.textContent = 'Copied. Paste the report into your support chat. You can copy again if needed.';
+        await navigator.clipboard.writeText(result.text);
+        diagnosis.guide.textContent = result.compact ? sizeNote.trim() : 'Copied.' + sizeNote;
       } catch {
         diagnosis.output.focus();
         diagnosis.output.select();
-        diagnosis.guide.textContent = 'Clipboard unavailable. Copy the selected report manually.';
+        diagnosis.guide.textContent = 'Clipboard unavailable. Copy the selected report manually or use Save full JSON.';
       }
     }
   } catch {
     diagnosis.guide.textContent = 'Diagnosis unavailable. Open the original test chat and reconnect if needed, or start again.';
   } finally {
     diagnosticBusy = false;
-    diagnosis.primary.disabled = diagnosis.discard.disabled = diagnosis.restart.disabled = false;
+    diagnosis.primary.disabled = diagnosis.discard.disabled = diagnosis.restart.disabled = diagnosis.download.disabled = false;
   }
 }
 
 diagnosis.primary.addEventListener('click', () => runDiagnosis(diagnosticPhase === 'idle' ? 'startDiagnosticSession' : 'finishDiagnosticSession'));
 diagnosis.restart.addEventListener('click', () => runDiagnosis('startDiagnosticSession'));
+diagnosis.download.addEventListener('click', () => runDiagnosis('finishDiagnosticSession', 'download'));
 diagnosis.discard.addEventListener('click', () => runDiagnosis('discardDiagnosticSession'));
 diagnosis.returnToChat.addEventListener('click', async () => {
   if (diagnosticTabId === null) return;
